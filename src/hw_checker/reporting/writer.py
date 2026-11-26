@@ -14,6 +14,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from hw_checker.domain import (
     AssignmentResult,
+    DatabaseUse,
     Finding,
     NotEvaluated,
     NotEvaluatedReason,
@@ -28,7 +29,10 @@ from hw_checker.reporting.wording import (
     FAILURE_KINDS,
     NOT_EVALUATED_REASONS,
     SEVERITY_ORDER,
+    database_note,
     describe_checked_commit,
+    describe_database_cause,
+    describe_database_counts,
     describe_held_back,
 )
 
@@ -135,6 +139,7 @@ class MarkdownReportWriter:
                 else describe_checked_commit(repo_run.checked_commit)
             ),
             failure=_failure(repo_run),
+            database=_database(repo_run),
             sections=_sections(report),
             assignments=[_assignment_line(result) for result in repo_run.assignment_results],
             not_evaluated=_not_evaluated(report),
@@ -163,6 +168,7 @@ class MarkdownReportWriter:
                 else "unknown"
             ),
             rows=rows,
+            database=describe_database_counts(summary.database_counts),
             roster_warnings=report.roster_warnings,
             publications=[row for row in rows if row.line and row.line.publication],
             unknown_conditions=[
@@ -210,6 +216,16 @@ def _failure(repo_run: RepoRunResult) -> str | None:
     return FAILURE_KINDS[execution.failure_kind]
 
 
+def _database(repo_run: RepoRunResult) -> tuple[str, ...]:
+    """The lines of the "Database" section: none when the run recorded no database use."""
+    use = _database_use(repo_run)
+    return () if use is None else database_note(use)
+
+
+def _database_use(repo_run: RepoRunResult) -> DatabaseUse | None:
+    return repo_run.execution.database_use if repo_run.execution else None
+
+
 def _title(report: RepoReport, requirement_id: str) -> str:
     return report.requirement_titles.get(requirement_id, UNKNOWN_REQUIREMENT)
 
@@ -243,11 +259,12 @@ def _not_evaluated(report: RepoReport) -> list[_NotEvaluatedItem]:
     names them, and says whether each failed or was not checked."""
     results = report.repo_run.assignment_results
     not_checked = {entry.requirement_id for result in results for entry in result.not_evaluated}
+    use = _database_use(report.repo_run)
     return [
         _NotEvaluatedItem(
             entry.requirement_id,
             _title(report, entry.requirement_id),
-            _reason(entry, not_checked),
+            _reason(entry, not_checked, use),
             entry.reason.value,
             entry.detail,
         )
@@ -257,13 +274,17 @@ def _not_evaluated(report: RepoReport) -> list[_NotEvaluatedItem]:
     ]
 
 
-def _reason(entry: NotEvaluated, not_checked: set[str]) -> str:
-    """The sentence for why `entry` was not checked."""
+def _reason(entry: NotEvaluated, not_checked: set[str], use: DatabaseUse | None) -> str:
+    """The sentence for why `entry` was not checked; one not evaluated because the
+    app could not reach its database also says what the checker did about the database."""
     if entry.reason is NotEvaluatedReason.DEPENDENCY_FAILED:
         held_back = describe_held_back(entry.detail, not_checked)
         if held_back:
             return held_back
-    return NOT_EVALUATED_REASONS.get(entry.reason, "")
+    sentence = NOT_EVALUATED_REASONS.get(entry.reason, "")
+    if entry.reason is NotEvaluatedReason.DATABASE_UNAVAILABLE and use is not None:
+        return f"{sentence} {describe_database_cause(use)}"
+    return sentence
 
 
 def _counts_csv(rows: list[_RoundRow]) -> str:

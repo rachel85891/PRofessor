@@ -27,6 +27,14 @@ The repo was not built or run.
 {% endif %}
 {% endif %}
 
+{% if database %}
+## Database
+
+{% for line in database %}
+- {{ line }}
+{% endfor %}
+
+{% endif %}
 {% if assignments %}
 ## Assignments
 

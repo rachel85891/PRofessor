@@ -7,6 +7,9 @@
 - Status: {{ summary.status.value }}
 - Proposals waiting for review: {{ summary.proposals }}
 - LLM: {{ summary.llm_calls }} calls, {{ summary.llm_input_tokens }} input and {{ summary.llm_output_tokens }} output tokens
+{% if database %}
+- Databases: {{ database }}
+{% endif %}
 
 {% if unknown_conditions %}
 ## Review first ({{ unknown_conditions | length }})

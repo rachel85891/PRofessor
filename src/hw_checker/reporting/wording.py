@@ -6,9 +6,15 @@ from collections.abc import Collection
 from hw_checker.domain import (
     CheckedCommit,
     CommitChoice,
+    DatabaseCounts,
+    DatabaseUnresolvedReason,
+    DatabaseUse,
+    DatabaseUseStatus,
     FailureKind,
     NotEvaluatedReason,
+    SchemaState,
     Severity,
+    schema_state,
 )
 
 SHORT_SHA = 7
@@ -82,6 +88,37 @@ FAILURE_KINDS: dict[FailureKind, str] = {
 }
 """One sentence per kind of build or run failure."""
 
+DATABASE_STATUS: dict[DatabaseUseStatus, str] = {
+    DatabaseUseStatus.USED: "the checker created a database for this run and gave it to the app",
+    DatabaseUseStatus.NOT_USED_NO_DATABASE: (
+        "the checker created no database: nothing in the repo uses one"
+    ),
+    DatabaseUseStatus.NOT_USED_OTHER_PROVIDER: (
+        "the checker created no SQL Server database: the repo uses another provider"
+    ),
+    DatabaseUseStatus.OFF: "databases are switched off in the checker's settings",
+}
+"""One phrase per way the checker dealt with the repo's database."""
+
+SCHEMA_STATES: dict[SchemaState, str] = {
+    SchemaState.CREATED: "created from the student's model",
+    SchemaState.MIGRATED: "created by applying the student's migrations",
+    SchemaState.NO_CONTEXT: "none created: the repo has no database context",
+    SchemaState.FAILED: "could not be created (exception type: {failure})",
+    SchemaState.NOT_ATTEMPTED: "not attempted: the run stopped before the app started",
+    SchemaState.UNKNOWN: "unknown: the app gave no answer to the tables step",
+}
+"""One phrase per state of the run's tables; `FAILED` names the exception's type."""
+
+SCHEMA_FAILURE_NOT_RECORDED = "not recorded"
+
+UNRESOLVED_REASONS: dict[DatabaseUnresolvedReason, str] = {
+    DatabaseUnresolvedReason.BUILT_LITERAL: "connection string built at run time",
+    DatabaseUnresolvedReason.NAME_NOT_USABLE: "connection name that cannot be a variable's name",
+    DatabaseUnresolvedReason.NAME_NOT_READ: "connection name not written as a string literal",
+}
+"""What each kind of place that could not be given the connection is, in counts."""
+
 SEVERITY_ORDER: tuple[Severity, ...] = (Severity.CRITICAL, Severity.MAJOR, Severity.MINOR)
 """The order of the findings' sections in a repo report: most serious first."""
 
@@ -131,3 +168,55 @@ def _names(items: list[str]) -> str:
     if len(named) == 1:
         return named[0]
     return f"{', '.join(named[:-1])} and {named[-1]}"
+
+
+def describe_schema(use: DatabaseUse) -> str:
+    """The phrase for the state of the run's tables."""
+    state = schema_state(use)
+    return SCHEMA_STATES[state].format(failure=use.schema_failure or SCHEMA_FAILURE_NOT_RECORDED)
+
+
+def database_note(use: DatabaseUse) -> tuple[str, ...]:
+    """The lines of the repo report's "Database" section; none when databases are off.
+
+    Counts only: never a connection name, a place in the student's code or any of its text.
+    """
+    if use.status is DatabaseUseStatus.OFF:
+        return ()
+    lines = [f"Status: {DATABASE_STATUS[use.status]}"]
+    if use.status is not DatabaseUseStatus.USED:
+        return tuple(lines)
+    lines.append(f"Connections given to the app by environment: {len(use.connection_names)}")
+    lines.append(
+        f"Connection strings replaced in the checker's copy: {len(use.rewritten_literals)}"
+    )
+    if use.unresolved:
+        total = sum(item.count for item in use.unresolved)
+        by_reason = ", ".join(
+            f"{item.count} {UNRESOLVED_REASONS[item.reason]}" for item in use.unresolved
+        )
+        lines.append(f"Places that could not be given the connection: {total} ({by_reason})")
+    lines.append(f"Tables: {describe_schema(use)}")
+    return tuple(lines)
+
+
+def describe_database_cause(use: DatabaseUse) -> str:
+    """One sentence on the run's database, for a requirement not evaluated because the app
+    could not reach its database."""
+    text = f"Database: {DATABASE_STATUS[use.status]}"
+    if use.status is DatabaseUseStatus.USED:
+        text += f"; tables: {describe_schema(use)}"
+    return text + "."
+
+
+def describe_database_counts(counts: DatabaseCounts) -> str:
+    """The round report's line on its databases; empty when no repo had one."""
+    if not counts.with_database:
+        return ""
+    return (
+        f"{counts.with_database} repos had a database; tables: {counts.created} created, "
+        f"{counts.migrated} migrated, {counts.no_context} with no context, "
+        f"{counts.failed} failed, {counts.unknown} unknown, "
+        f"{counts.not_attempted} not attempted; {counts.not_rewritten} places could not be "
+        "given the connection"
+    )
