@@ -11,7 +11,8 @@ from pydantic import AwareDatetime, Field, model_validator
 
 from hw_checker.domain.assignment import SHA256_HEX_PATTERN, Severity
 from hw_checker.domain.base import DomainModel, Identifier, NonBlankStr
-from hw_checker.domain.execution import MAX_PATH_TEXT_CHARS, ExecutionResult
+from hw_checker.domain.database_report import DatabaseCounts
+from hw_checker.domain.execution import MAX_PATH_TEXT_CHARS, DatabaseUse, ExecutionResult
 from hw_checker.domain.findings import Finding, JudgedFinding
 from hw_checker.domain.fixes import FixOutcome, LlmUsage
 from hw_checker.domain.publishing import PublishRecord, UnknownCondition
@@ -231,6 +232,9 @@ class RepoSummary(DomainModel):
     """How the checked commit was chosen, for an assignment with `ends_when`."""
     unknown_conditions: tuple[UnknownCondition, ...] = ()
     """The assignments whose `applies_when` or `skip_when` could not be evaluated."""
+    database_use: DatabaseUse | None = None
+    """What the runner did about the repo's database, for the round's counts; None when the
+    run never got that far (or the result is older than the field)."""
 
     @classmethod
     def from_repo_run(cls, repo_run: RepoRunResult, report_path: Path | None = None) -> Self:
@@ -264,6 +268,7 @@ class RepoSummary(DomainModel):
             errors=repo_run.errors,
             report_path=report_path,
             checked_commit=repo_run.checked_commit,
+            database_use=repo_run.execution.database_use if repo_run.execution else None,
             unknown_conditions=tuple(
                 UnknownCondition(
                     repo_id=repo_run.repo.repo_id,
@@ -295,6 +300,11 @@ class RunSummary(DomainModel):
     llm_output_tokens: int = Field(default=0, ge=0)
     proposals: int = Field(default=0, ge=0)
     """Repos with a review proposal from the fixer."""
+
+    @property
+    def database_counts(self) -> DatabaseCounts:
+        """How many repos had a database, and what the schema step did, counts only."""
+        return DatabaseCounts.from_uses(line.database_use for line in self.repos)
 
     @classmethod
     def from_run(

@@ -65,6 +65,7 @@ from hw_checker.domain.course import (
     SafeFix,
     TitleRule,
 )
+from hw_checker.domain.database_report import DatabaseCounts, SchemaState, schema_state
 from hw_checker.domain.execution import (
     BodyAdaptation,
     BodyFieldNote,
@@ -202,6 +203,7 @@ __all__ = [
     "ConditionOutcome",
     "Course",
     "CourseProfile",
+    "DatabaseCounts",
     "DatabaseLocation",
     "DatabaseUnresolvedReason",
     "DatabaseUse",
@@ -299,6 +301,7 @@ __all__ = [
     "RunSummary",
     "SafeFix",
     "SchemaOutcome",
+    "SchemaState",
     "SelfReview",
     "ServiceLifetime",
     "Severity",
@@ -319,4 +322,5 @@ __all__ = [
     "assignments_in_effect",
     "new_run_id",
     "parse_github_url",
+    "schema_state",
 ]
