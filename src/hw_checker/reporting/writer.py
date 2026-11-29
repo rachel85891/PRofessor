@@ -13,6 +13,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from hw_checker.domain import (
+    SCHEMA_DETAIL_PREFIX,
     AssignmentResult,
     DatabaseUse,
     Finding,
@@ -21,6 +22,7 @@ from hw_checker.domain import (
     RepoRunResult,
     RepoSummary,
     RepoTarget,
+    schema_blocks_probes,
 )
 from hw_checker.domain.errors import StorageError
 from hw_checker.domain.run import CONDITION_REASONS
@@ -28,6 +30,7 @@ from hw_checker.ports.reporting import RepoReport, RoundReport, RoundReportFiles
 from hw_checker.reporting.wording import (
     FAILURE_KINDS,
     NOT_EVALUATED_REASONS,
+    SCHEMA_UNAVAILABLE,
     SEVERITY_ORDER,
     database_note,
     describe_checked_commit,
@@ -283,6 +286,8 @@ def _reason(entry: NotEvaluated, not_checked: set[str], use: DatabaseUse | None)
             return held_back
     sentence = NOT_EVALUATED_REASONS.get(entry.reason, "")
     if entry.reason is NotEvaluatedReason.DATABASE_UNAVAILABLE and use is not None:
+        if entry.detail.startswith(SCHEMA_DETAIL_PREFIX) and schema_blocks_probes(use):
+            sentence = SCHEMA_UNAVAILABLE
         return f"{sentence} {describe_database_cause(use)}"
     return sentence
 

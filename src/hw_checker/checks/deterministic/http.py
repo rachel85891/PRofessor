@@ -36,6 +36,8 @@ from hw_checker.domain import (
     ResponseShape,
     RouteResolution,
     StepStatus,
+    schema_blocks_probes,
+    schema_detail,
 )
 
 UNJUDGEABLE_WHEN_NOT_SUCCESS = frozenset({ResponseShape.NOT_JSON, ResponseShape.EMPTY})
@@ -77,6 +79,11 @@ def evaluate_http(
     code that catches the error. No failing answer from such a run tells what the code does.
     The same holds for a probe left unsent because its capturing probe failed, and when the
     app did not start. A passing request still passes.
+    The same holds when the checker could not create the tables of the student's model (the
+    run's `schema_state` is `failed` or `unknown`): every probe touches them, so a failing
+    one is not evaluated (`database_unavailable`, the detail naming the schema state and the
+    exception's type, never its message). `no_context`, `created`, `migrated` and
+    `not_attempted` change nothing.
     A failing probe whose body did not fit the student's model (a field matched no property
     or could not be converted) is not evaluated either (`body_mismatch`): the request, not
     the student's code, may be what failed. So is one the app answered with a 400 saying
@@ -117,8 +124,8 @@ def evaluate_http(
     if any(result.route_resolution is RouteResolution.DEPENDENCY_MISSING for result in results):
         if execution.windows_paths and _needs_a_failed_capture(execution, results, _server_error):
             return NotEvaluatedReason.WINDOWS_PATH
-        if execution.unreachable_databases and _needs_a_failed_capture(execution, results, _failed):
-            return NotEvaluatedReason.DATABASE_UNAVAILABLE
+        if _database_to_blame(execution) and _needs_a_failed_capture(execution, results, _failed):
+            return _database_unavailable(execution)
         return NotEvaluatedReason.DEPENDENCY_FAILED
     failures = [(result, failure) for result in results if (failure := _failure(result))]
     if not failures:
@@ -129,8 +136,8 @@ def evaluate_http(
         return probe_failed_with_paths(execution)  # a path the run could not adapt
     if execution.windows_paths and any(_server_error(result) for result, _ in failures):
         return NotEvaluatedReason.WINDOWS_PATH
-    if execution.unreachable_databases:
-        return NotEvaluatedReason.DATABASE_UNAVAILABLE  # no failing answer can be judged
+    if _database_to_blame(execution):
+        return _database_unavailable(execution)  # no failing answer can be judged
     lines = [failure.line for _, failure in failures]
     probes = Localized(
         he="\n".join(line.he for line in lines), en="\n".join(line.en for line in lines)
@@ -148,6 +155,23 @@ def evaluate_http(
         deterministic_finding(
             check_input, header.render(probes=probes), facts, responses=responses
         ),
+    )
+
+
+def _database_to_blame(execution: ExecutionResult) -> bool:
+    """True when a failing probe says nothing about the student's code: the app could not
+    connect to its database, or the checker could not create the tables of the model."""
+    return bool(execution.unreachable_databases) or schema_blocks_probes(execution.database_use)
+
+
+def _database_unavailable(execution: ExecutionResult) -> NotEvaluatedReason | NotEvaluatedOutcome:
+    """`database_unavailable`; when only the schema step failed, with its state and the
+    exception's type as the detail (an unreachable database is named by the service)."""
+    use = execution.database_use
+    if execution.unreachable_databases or use is None:
+        return NotEvaluatedReason.DATABASE_UNAVAILABLE
+    return NotEvaluatedOutcome(
+        reason=NotEvaluatedReason.DATABASE_UNAVAILABLE, detail=schema_detail(use)
     )
 
 

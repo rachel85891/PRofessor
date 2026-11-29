@@ -39,6 +39,28 @@ def schema_state(use: DatabaseUse) -> SchemaState:
     return SchemaState(use.schema_outcome.value)
 
 
+SCHEMA_DETAIL_PREFIX = "tables: "
+"""Starts the detail of a requirement not evaluated because the checker could not create the
+tables (`database_unavailable` with no unreachable database)."""
+
+
+def schema_blocks_probes(use: DatabaseUse | None) -> bool:
+    """True when the checker could not create the tables of a database the repo uses
+    (`failed` or `unknown`): a probe that fails then says nothing about the student's code."""
+    if use is None or use.status is not DatabaseUseStatus.USED:
+        return False
+    return schema_state(use) in (SchemaState.FAILED, SchemaState.UNKNOWN)
+
+
+def schema_detail(use: DatabaseUse) -> str:
+    """The detail naming the schema state and, for `failed`, the exception's type; never a
+    message or a connection string."""
+    state = schema_state(use)
+    if state is SchemaState.FAILED and use.schema_failure:
+        return f"{SCHEMA_DETAIL_PREFIX}{state.value} ({use.schema_failure})"
+    return f"{SCHEMA_DETAIL_PREFIX}{state.value}"
+
+
 class DatabaseCounts(DomainModel):
     """How many repos of a round had a database, and what the checker did to each.
 
