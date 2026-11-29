@@ -44,6 +44,9 @@ id: hw02
 order: 2
 title: Layers
 check_commit: latest           # or: {ends_when: {check: project_count, params: {min: 2}}}
+applies_when:                  # optional: the assignment applies only to a repo where this holds
+  check: code_patterns         # (or skip_when: it does not apply where this holds; not both)
+  params: {patterns: ['DbContext'], where: code, must: present}
 taught: [controllers, layers]
 not_yet_taught: [dependency injection]
 lecturer_decisions:
@@ -61,6 +64,8 @@ requirements:                  # each item: text in your words, and an optional 
 ```
 
 `short_name` is derived from the id (`hw02` gives `HW2`); give it only to confirm it. Every item of the four lists, of `lecturer_decisions` and of `not_yet_taught` must be covered by at least one drafted requirement, rule or example. `taught` becomes the assignment's `taught_techniques`, and `check_commit` its `ends_when`. The schema is `course/schemas/intake.schema.json`.
+
+`applies_when` or `skip_when` (optional, not both) says which repos the assignment is for: a registered check with its params, evaluated for each repo before the requirements, as in the hand-written `hw02` and `hw03`. It is a basic like `check_commit`: you state it, the author never writes or changes it, and the drafted `requirements.yaml` carries it unchanged (next to `ends_when`) and so does the approval. Edit it in `intake.yaml`, not in the drafted file (the review of your edits refuses a changed or removed one). The draft is checked for it as for a requirement's check (an unknown check or bad params is a problem), and the report's preview counts the repos it does not apply to, and those where it could not be evaluated, apart from the requirement counts.
 
 The author is offered every registered check with its params schema (a check added later is offered automatically), and uses `code` only when no check fits. Each drafted item has `status: draft`, an `origin` (`task_text` with a quote, `intake` with the item's key, or `inferred`) and a one-line summary for the report.
 
