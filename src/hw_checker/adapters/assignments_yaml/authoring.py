@@ -19,7 +19,14 @@ from hw_checker.adapters.assignments_yaml.rules import (
     read_mapping,
 )
 from hw_checker.adapters.assignments_yaml.source import YamlAssignmentSource
-from hw_checker.domain import Assignment, Course, FixExample, LenientNote, ReviewRule
+from hw_checker.domain import (
+    Assignment,
+    CheckCondition,
+    Course,
+    FixExample,
+    LenientNote,
+    ReviewRule,
+)
 from hw_checker.domain.authoring import (
     AssignmentIntake,
     AuthorReply,
@@ -163,6 +170,8 @@ class YamlAuthoringFiles:
             "taught_techniques": list(intake.taught),
             "lenient_notes": [_note_entry(note) for note in reply.lenient_notes],
             "ends_when": ends_when.model_dump(mode="json") if ends_when else None,
+            "applies_when": _condition_entry(intake.applies_when),
+            "skip_when": _condition_entry(intake.skip_when),
             "requirements": [_fields(item, RequirementSpec) for item in reply.requirements],
         }
         rules = {
@@ -291,6 +300,11 @@ def _note_entry(note: str | LenientNote) -> str | dict[str, str]:
     if isinstance(note, str) or note.until is None:
         return note if isinstance(note, str) else note.text
     return {"text": note.text, "until": note.until}
+
+
+def _condition_entry(condition: CheckCondition | None) -> dict[str, Any] | None:
+    """A condition as the file writes it: `{check, params}`; None (left out) without one."""
+    return None if condition is None else condition.model_dump(mode="json")
 
 
 def _fields(item: BaseModel, model: type[BaseModel]) -> dict[str, Any]:

@@ -256,6 +256,8 @@ class EditedDraft(DomainModel):
     title: NonBlankStr
     taught_techniques: tuple[NonBlankStr, ...] = ()
     ends_when: TaskEnd | None = None
+    applies_when: CheckCondition | None = None
+    skip_when: CheckCondition | None = None
     lenient_notes: tuple[NonBlankStr | LenientNote, ...] = ()
     requirements: tuple[RequirementSpec, ...] = ()
     rules: tuple[ReviewRule, ...] = ()
