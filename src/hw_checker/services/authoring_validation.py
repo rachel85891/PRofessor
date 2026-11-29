@@ -170,14 +170,20 @@ class DraftValidator:
         if not clones:
             return Preview(status=PreviewStatus.NO_REPOS, with_execution=with_execution)
         kinds = FILE_KINDS | RUN_KINDS if with_execution else FILE_KINDS
+        condition = target.condition
         previewed = target.model_copy(
             update={"requirements": tuple(r for r in target.requirements if r.kind in kinds)}
         )
         run = self._runner(selected) if with_execution else None
         results: list[AssignmentResult] = []
         errors = 0
+        routes: Counter[NotEvaluatedReason] = Counter()
         for clone in clones:
             try:
+                skipped = self._checks.not_applicable(previewed, clone, None)
+                if skipped is not None:  # not built or run: nothing of it is checked
+                    routes[skipped[0]] += 1
+                    continue
                 result = self._checks.evaluate(previewed, clone, run(clone) if run else None)
                 results.extend(hold_back_dependents((previewed,), [result]))
             except HwCheckerError as error:
@@ -189,6 +195,9 @@ class DraftValidator:
             with_execution=with_execution,
             repos=len(clones),
             errors=errors,
+            not_applicable=routes[NotEvaluatedReason.ASSIGNMENT_NOT_APPLICABLE],
+            condition_unknown=routes[NotEvaluatedReason.ASSIGNMENT_CONDITION_UNKNOWN],
+            condition=condition.describe() if condition else "",
             counts=tuple(self._count(r.id, results) for r in previewed.requirements),
             left_out=tuple(r.id for r in target.requirements if r.kind not in kinds),
         )

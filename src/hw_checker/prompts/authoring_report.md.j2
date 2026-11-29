@@ -89,6 +89,15 @@ Not run: the draft is invalid.
 No clones in the workspace yet; a round leaves them there.
 {% else %}
 {{ preview.repos }} repos at their current working copy, {{ "built and run" if preview.with_execution else "not built or run (file checks only)" }}{% if preview.errors %}; {{ preview.errors }} could not be previewed{% endif %}. Counts only.
+{% if preview.condition %}
+
+{% if preview.not_applicable %}
+- Does not apply to {{ preview.not_applicable }} of {{ preview.repos }} repos (`{{ preview.condition }}`); they are not in the counts below.
+{% endif %}
+{% if preview.condition_unknown %}
+- `{{ preview.condition }}` could not be evaluated in {{ preview.condition_unknown }} of {{ preview.repos }} repos; they are not in the counts below, and are not counted as applying.
+{% endif %}
+{% endif %}
 
 | Requirement | Fails | Passes | Not evaluated |
 | --- | --- | --- | --- |

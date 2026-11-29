@@ -154,6 +154,26 @@ class DeterministicCheckService:
             result = _environment_dependents(assignment, result, reason, detail)
         return result
 
+    def not_applicable(
+        self, assignment: Assignment, repo_dir: Path, execution: ExecutionResult | None
+    ) -> tuple[NotEvaluatedReason, str] | None:
+        """Why `assignment` is not checked in the repo, as `evaluate` decides it: the reason
+        (`assignment_not_applicable` or `assignment_condition_unknown`) with the condition's
+        words; None when it applies or has no condition.
+
+        Raises:
+            InvalidAssignmentError: the condition names an unknown check or invalid params.
+        """
+        inputs = _Inputs(
+            self._checker,
+            repo_dir,
+            assignment,
+            execution,
+            self._tracked_files(repo_dir),
+            lambda: self._read_architecture(repo_dir),
+        )
+        return self._not_applicable(assignment, inputs)
+
     def _not_applicable(
         self, assignment: Assignment, inputs: "_Inputs"
     ) -> tuple[NotEvaluatedReason, str] | None:

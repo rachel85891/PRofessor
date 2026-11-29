@@ -337,6 +337,15 @@ class Preview(DomainModel):
     repos: int = Field(default=0, ge=0)
     errors: int = Field(default=0, ge=0)
     """Repos that could not be previewed at all."""
+    not_applicable: int = Field(default=0, ge=0)
+    """Repos the assignment does not apply to (its `applies_when` or `skip_when`): left
+    out of every requirement's counts."""
+    condition_unknown: int = Field(default=0, ge=0)
+    """Repos where the condition could not be evaluated: never counted as applying, and
+    left out of the counts too."""
+    condition: str = ""
+    """The assignment's condition in the YAML's words (`applies_when di_started`); empty
+    when it has none."""
     counts: tuple[PreviewCount, ...] = ()
     left_out: tuple[Identifier, ...] = ()
 
