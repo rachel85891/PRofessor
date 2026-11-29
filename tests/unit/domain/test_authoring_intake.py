@@ -62,3 +62,31 @@ def test_the_schema_lists_the_four_headings() -> None:
     headings = schema["$defs"]["IntakeRequirements"]["properties"]
 
     assert list(headings) == ["return_values", "clean_code", "architecture", "general"]
+
+
+_CONDITION = {"check": "code_patterns", "params": {"patterns": ["DbContext"], "must": "present"}}
+
+
+def test_an_intake_may_state_applies_when_or_skip_when() -> None:
+    assert _intake().applies_when is None
+    assert _intake().skip_when is None
+    applies = _intake(applies_when=_CONDITION)
+    skipped = _intake(skip_when=_CONDITION)
+
+    assert applies.applies_when is not None
+    assert applies.applies_when.check == "code_patterns"
+    assert applies.skip_when is None
+    assert skipped.skip_when is not None
+    assert skipped.applies_when is None
+
+
+def test_applies_when_and_skip_when_together_are_a_clear_problem() -> None:
+    with pytest.raises(ValidationError, match="give applies_when or skip_when, not both"):
+        _intake(applies_when=_CONDITION, skip_when=_CONDITION)
+
+
+def test_the_condition_takes_a_check_and_nothing_else() -> None:
+    with pytest.raises(ValidationError):
+        _intake(applies_when={"params": {}})
+    with pytest.raises(ValidationError):
+        _intake(applies_when={"check": "code_patterns", "extra": 1})

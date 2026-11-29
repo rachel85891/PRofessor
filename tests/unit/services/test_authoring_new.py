@@ -64,6 +64,26 @@ def test_new_writes_a_commented_intake_that_loads_and_an_empty_task(tmp_path: Pa
     assert intake.items() == ()
 
 
+def test_the_template_shows_the_condition_as_a_comment_that_can_be_uncommented(
+    tmp_path: Path,
+) -> None:
+    folder = _service(tmp_path).new_assignment("hw02")
+    text = (folder / "intake.yaml").read_text(encoding="utf-8")
+
+    assert "#   applies_when:" in text
+    assert _intake(folder).applies_when is None
+    commented = [
+        line.removeprefix("#   ")
+        for line in text.splitlines()
+        if line.startswith(("#   applies_when:", "#     check:", "#     params:"))
+    ]
+    condition = AssignmentIntake.model_validate(
+        {"id": "hw02", "order": 2, "title": "T", **yaml.safe_load("\n".join(commented))}
+    ).applies_when
+    assert condition is not None
+    assert condition.check == "code_patterns"
+
+
 def test_new_carries_taught_over_from_the_previous_intake(tmp_path: Path) -> None:
     previous = tmp_path / "hw02"
     previous.mkdir()

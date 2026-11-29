@@ -213,7 +213,8 @@ class AuthoringService:
         added (their origin becomes `developer`; the others keep theirs), and the report.
 
         When the files cannot be read, `reply` is returned unchanged with the problems.
-        The basics (`id`, `order`, `title`, `taught_techniques`, `ends_when`) come from the
+        The basics (`id`, `order`, `title`, `taught_techniques`, `ends_when`,
+        `applies_when`, `skip_when`) come from the
         intake, so a change to them is a problem that says to edit `intake.yaml`.
 
         Raises:
@@ -453,6 +454,8 @@ def _basics_problems(intake: AssignmentIntake, edited: EditedDraft) -> tuple[str
         "title": intake.title,
         "taught_techniques": intake.taught,
         "ends_when": intake.ends_when,
+        "applies_when": intake.applies_when,
+        "skip_when": intake.skip_when,
     }
     return tuple(
         f"requirements.yaml, field '{name}': it comes from intake.yaml; change it there and "

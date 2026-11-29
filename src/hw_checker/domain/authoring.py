@@ -13,6 +13,7 @@ from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from hw_checker.domain.assignment import (
     VARIABLE_NAME_PATTERN,
     Assignment,
+    CheckCondition,
     CodeScope,
     ExpectedJson,
     Feedback,
@@ -80,10 +81,21 @@ class AssignmentIntake(DomainModel):
     title: NonBlankStr
     short_name: NonBlankStr | None = None
     check_commit: Literal["latest"] | EndsWhenChoice = LATEST
+    applies_when: CheckCondition | None = None
+    """The assignment applies to a repo only when this registered check holds (a basics
+    field like `check_commit`: the author never writes it)."""
+    skip_when: CheckCondition | None = None
+    """The assignment does not apply to a repo when this registered check holds."""
     taught: tuple[NonBlankStr, ...] = ()
     not_yet_taught: tuple[NonBlankStr, ...] = ()
     lecturer_decisions: LecturerDecisions = LecturerDecisions()
     requirements: IntakeRequirements = IntakeRequirements()
+
+    @model_validator(mode="after")
+    def _one_condition(self) -> Self:
+        if self.applies_when is not None and self.skip_when is not None:
+            raise ValueError("give applies_when or skip_when, not both")
+        return self
 
     @model_validator(mode="after")
     def _short_name_is_derived(self) -> Self:
@@ -244,6 +256,8 @@ class EditedDraft(DomainModel):
     title: NonBlankStr
     taught_techniques: tuple[NonBlankStr, ...] = ()
     ends_when: TaskEnd | None = None
+    applies_when: CheckCondition | None = None
+    skip_when: CheckCondition | None = None
     lenient_notes: tuple[NonBlankStr | LenientNote, ...] = ()
     requirements: tuple[RequirementSpec, ...] = ()
     rules: tuple[ReviewRule, ...] = ()
@@ -323,6 +337,15 @@ class Preview(DomainModel):
     repos: int = Field(default=0, ge=0)
     errors: int = Field(default=0, ge=0)
     """Repos that could not be previewed at all."""
+    not_applicable: int = Field(default=0, ge=0)
+    """Repos the assignment does not apply to (its `applies_when` or `skip_when`): left
+    out of every requirement's counts."""
+    condition_unknown: int = Field(default=0, ge=0)
+    """Repos where the condition could not be evaluated: never counted as applying, and
+    left out of the counts too."""
+    condition: str = ""
+    """The assignment's condition in the YAML's words (`applies_when di_started`); empty
+    when it has none."""
     counts: tuple[PreviewCount, ...] = ()
     left_out: tuple[Identifier, ...] = ()
 
