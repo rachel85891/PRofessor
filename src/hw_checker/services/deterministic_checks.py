@@ -19,6 +19,8 @@ from hw_checker.domain import (
     Requirement,
     RequirementKind,
     TrackedFiles,
+    schema_blocks_probes,
+    schema_detail,
 )
 from hw_checker.domain.errors import HwCheckerError, InvalidAssignmentError
 from hw_checker.domain.run import MAX_NOT_EVALUATED_DETAIL_CHARS
@@ -281,9 +283,11 @@ def _environment_details(execution: ExecutionResult | None) -> dict[NotEvaluated
     their dependents follow them."""
     windows = execution.windows_paths if execution else ()
     databases = execution.unreachable_databases if execution else ()
+    use = execution.database_use if execution else None
+    schema = schema_detail(use) if use is not None and schema_blocks_probes(use) else ""
     return {
         NotEvaluatedReason.WINDOWS_PATH: bounded(", ".join(windows)),
-        NotEvaluatedReason.DATABASE_UNAVAILABLE: bounded(", ".join(databases)),
+        NotEvaluatedReason.DATABASE_UNAVAILABLE: bounded(", ".join(databases) or schema),
     }
 
 

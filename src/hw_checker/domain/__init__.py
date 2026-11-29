@@ -65,7 +65,14 @@ from hw_checker.domain.course import (
     SafeFix,
     TitleRule,
 )
-from hw_checker.domain.database_report import DatabaseCounts, SchemaState, schema_state
+from hw_checker.domain.database_report import (
+    SCHEMA_DETAIL_PREFIX,
+    DatabaseCounts,
+    SchemaState,
+    schema_blocks_probes,
+    schema_detail,
+    schema_state,
+)
 from hw_checker.domain.execution import (
     BodyAdaptation,
     BodyFieldNote,
@@ -175,6 +182,7 @@ from hw_checker.domain.vcs import (
 )
 
 __all__ = [
+    "SCHEMA_DETAIL_PREFIX",
     "ApprovedNote",
     "ArchitectureEvidence",
     "ArchitectureSignal",
@@ -322,5 +330,7 @@ __all__ = [
     "assignments_in_effect",
     "new_run_id",
     "parse_github_url",
+    "schema_blocks_probes",
+    "schema_detail",
     "schema_state",
 ]

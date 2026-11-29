@@ -112,6 +112,13 @@ SCHEMA_STATES: dict[SchemaState, str] = {
 
 SCHEMA_FAILURE_NOT_RECORDED = "not recorded"
 
+SCHEMA_UNAVAILABLE = (
+    "The checker could not create the database tables of the student's model, so a failing "
+    "answer from the running app says nothing about the code, and this could not be checked."
+)
+"""The sentence of a `database_unavailable` whose cause is the checker's own schema step (its
+detail starts with `SCHEMA_DETAIL_PREFIX`), not an unreachable database server."""
+
 UNRESOLVED_REASONS: dict[DatabaseUnresolvedReason, str] = {
     DatabaseUnresolvedReason.BUILT_LITERAL: "connection string built at run time",
     DatabaseUnresolvedReason.NAME_NOT_USABLE: "connection name that cannot be a variable's name",

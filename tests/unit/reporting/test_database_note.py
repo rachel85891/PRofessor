@@ -350,3 +350,22 @@ def test_no_secret_looking_text_reaches_any_output(tmp_path: Path) -> None:
         assert "hunter2" not in text
         assert "secret-host" not in text
         assert "Password" not in text
+
+
+def test_a_requirement_not_evaluated_for_the_schema_does_not_blame_the_students_computer(
+    tmp_path: Path,
+) -> None:
+    use = used(SchemaOutcome.FAILED, "SqlException")
+    entries = (
+        NotEvaluated(
+            requirement_id="hw01-create",
+            reason=NotEvaluatedReason.DATABASE_UNAVAILABLE,
+            detail="tables: failed (SqlException)",
+        ),
+    )
+
+    line = not_evaluated_lines(write(tmp_path, repo_report(use, entries)))["hw01-create"]
+
+    assert "student's own computer" not in line
+    assert "could not create the database tables" in line
+    assert line.endswith("tables: could not be created (exception type: SqlException).")
