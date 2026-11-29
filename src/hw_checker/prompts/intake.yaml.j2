@@ -17,6 +17,12 @@ title: "TODO: the assignment's title"
 #   check_commit:
 #     ends_when: {check: project_count, params: {min: 2}}
 check_commit: latest
+# Whether the assignment applies to a repo at all: a registered check, evaluated for each
+# repo. Give at most one of applies_when (applies only where it holds) and skip_when
+# (does not apply where it holds). For example, only a repo that has a DbContext:
+#   applies_when:
+#     check: code_patterns
+#     params: {patterns: ['DbContext'], where: code, must: present}
 
 # 2. What has been taught so far, and what has not been taught yet.
 {% if previous %}

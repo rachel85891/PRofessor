@@ -1,5 +1,27 @@
 {
   "$defs": {
+    "CheckCondition": {
+      "additionalProperties": false,
+      "description": "A condition on a repo: a registered check (with its params) that holds when it\npasses (ADR 0023: policy as data).",
+      "properties": {
+        "check": {
+          "title": "Check",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ParamValue"
+          },
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "check"
+      ],
+      "title": "CheckCondition",
+      "type": "object"
+    },
     "EndsWhenChoice": {
       "additionalProperties": false,
       "description": "`check_commit: {ends_when: ...}`: the round checks the last commit before the next\ntask starts, as an assignment's `ends_when` says.",
@@ -213,6 +235,28 @@
       ],
       "default": "latest",
       "title": "Check Commit"
+    },
+    "applies_when": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CheckCondition"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "skip_when": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CheckCondition"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "taught": {
       "default": [],

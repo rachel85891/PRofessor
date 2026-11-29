@@ -13,6 +13,7 @@ from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from hw_checker.domain.assignment import (
     VARIABLE_NAME_PATTERN,
     Assignment,
+    CheckCondition,
     CodeScope,
     ExpectedJson,
     Feedback,
@@ -80,10 +81,21 @@ class AssignmentIntake(DomainModel):
     title: NonBlankStr
     short_name: NonBlankStr | None = None
     check_commit: Literal["latest"] | EndsWhenChoice = LATEST
+    applies_when: CheckCondition | None = None
+    """The assignment applies to a repo only when this registered check holds (a basics
+    field like `check_commit`: the author never writes it)."""
+    skip_when: CheckCondition | None = None
+    """The assignment does not apply to a repo when this registered check holds."""
     taught: tuple[NonBlankStr, ...] = ()
     not_yet_taught: tuple[NonBlankStr, ...] = ()
     lecturer_decisions: LecturerDecisions = LecturerDecisions()
     requirements: IntakeRequirements = IntakeRequirements()
+
+    @model_validator(mode="after")
+    def _one_condition(self) -> Self:
+        if self.applies_when is not None and self.skip_when is not None:
+            raise ValueError("give applies_when or skip_when, not both")
+        return self
 
     @model_validator(mode="after")
     def _short_name_is_derived(self) -> Self:
