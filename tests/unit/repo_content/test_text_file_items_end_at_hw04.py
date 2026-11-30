@@ -10,7 +10,7 @@ SOURCE = YamlAssignmentSource(REPO_ROOT / "assignments", REPO_ROOT / "course")
 REQUIREMENTS = {"hw01-data-file-in-repo", "hw02-file-access-in-repositories"}
 RULES = {"no-file-exists", "file-access-note"}
 EXAMPLES = {"get-by-id-put-break-newline"}
-LATER = Assignment(id="hw05", order=5, title="A later assignment", requirements=())
+LATER = Assignment(id="hw99", order=99, title="A later assignment", requirements=())
 
 
 def _round(checked: Assignment) -> tuple[set[str], list[str], set[str]]:
@@ -50,6 +50,16 @@ def test_every_round_up_to_hw04_sees_the_text_file_items() -> None:
 
 def test_a_round_after_hw04_does_not_see_them() -> None:
     requirements, notes, items = _round(LATER)
+
+    assert not REQUIREMENTS & requirements
+    assert _ending_note() not in notes
+    assert not (RULES | EXAMPLES) & items
+
+
+def test_the_hw05_round_does_not_see_them_either() -> None:
+    hw05 = next(a for a in SOURCE.load_all() if a.id == "hw05")
+
+    requirements, notes, items = _round(hw05)
 
     assert not REQUIREMENTS & requirements
     assert _ending_note() not in notes

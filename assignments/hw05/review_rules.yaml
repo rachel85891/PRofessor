@@ -1,0 +1,287 @@
+# yaml-language-server: $schema=../../course/schemas/review_rules.schema.json
+# Approved on 2026-11-29 through the authoring graph (design §8.3); origins kept.
+rules:
+- id: hw05-ef-now-taught
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: Entity Framework is taught in HW05, so a note may point at an HW05 requirement about it (the entities'
+    project and namespace, the DbContext's project and name, `AddDbContext`, the constructor, `async`/`await`).
+    Never edit EF code yourself, never teach how to set EF up, and never comment on anything else in it
+    (scaffolded members, data-annotation attributes, `OnModelCreating`, table or column names).
+  replaces: no-entity-framework
+  origin:
+    source: inferred
+  status: approved
+- id: hw05-migrations-not-taught
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'Migrations (code-first) have not been taught: never mention them in a note. A database created
+    with code-first migrations is accepted, like one scaffolded from an existing database: never ask the
+    student to scaffold it instead.'
+  origin:
+    source: intake
+    quote: migrations (code-first)
+    item: not_yet_taught.1
+  status: approved
+  forbidden_text:
+  - pattern: \bmigrat
+    ignore_case: true
+    new_only: true
+    message: added text must never mention migrations (not taught yet)
+- id: hw05-connection-string-in-context
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'A connection string written in the DbContext (`OnConfiguring` or `UseSqlServer`, as the scaffolding
+    generates it) is fine: never note it. Never mention where the connection string is kept (`appsettings.json`
+    or elsewhere), not even in a note about `AddDbContext`.'
+  until: hw05
+  origin:
+    source: developer
+    quote: edited by hand before approval
+  status: approved
+- id: hw05-password-service-sync
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'The password-strength service''s methods (and its interface''s) may be synchronous: the strength
+    library has no async call. Never ask to make them async or to await them.'
+  origin:
+    source: intake
+    quote: 'The password-strength service''s methods may be synchronous: the strength library has no async
+      call'
+    item: lecturer_decisions.accepted_alternatives.5
+  status: approved
+- id: hw05-file-trace-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When the code still reads or writes the old data file, names it in a string, or a comment still
+    mentions it, add a note above that line, in the wording of this rule's example; never delete or rewrite
+    the code.
+  files:
+  - .cs
+  when_found:
+  - hw05-no-file-access
+  - hw05-no-old-file-name
+  - hw05-no-file-comments
+  origin:
+    source: task_text
+    quote: Ensure there is no trace of the file anywhere in the code.
+  status: approved
+  note_section: for_you
+  example:
+    file: Repositories/ProductRepository.cs
+    find: '            var lines = File.ReadAllLines(_filePath);'
+    replace: "            //The assignment asks for no trace of the old data file in the code: the repository\
+      \ reads and writes through the DbContext\n            var lines = File.ReadAllLines(_filePath);"
+  approved_notes:
+  - words: no trace of the old data file
+    what: the note about code or a comment that still uses the old data file
+  never_a_violation: The note of rule {rule:hw05-file-trace-note} about the old data file.
+- id: hw05-old-file-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: 'When the old data file is still committed, add one short item to `files_notes`: name the file,
+    say that the assignment asks for no trace of the old data file, and that it can be removed from the
+    repository. Never edit or delete the file.'
+  when_found:
+  - hw05-old-data-file-removed
+  origin:
+    source: intake
+    quote: 'The old data file is no longer committed in the repo, and no comment still mentions it. A
+      note only: the file is not removed'
+    item: requirements.general.3
+  status: approved
+  approved_notes:
+  - words: no trace of the old data file
+    what: the files_notes item about the committed old data file
+- id: hw05-entity-location-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: 'When an entity class is not in the Entities project, write above the class: `//The assignment
+    asks the entity classes to be in the Entities project`. When its namespace is not exactly the Entities
+    project''s namespace (an extra or different segment), add a note above the `namespace` line, in the
+    wording of this rule''s example. Never move a file, change a namespace or a `using`. A subfolder of
+    the Entities project is fine when the namespace stays the project''s.'
+  files:
+  - .cs
+  when_found:
+  - hw05-entities-in-project
+  - hw05-entity-namespace
+  origin:
+    source: intake
+    quote: An entity's namespace is exactly the Entities project's namespace. A different or extra segment,
+      before or after, gets a note only
+    item: requirements.architecture.2
+  status: approved
+  note_section: for_you
+  example:
+    file: Entities/Models/Product.cs
+    find: namespace Store.Entities.Models;
+    replace: '//The assignment asks the entity''s namespace to be exactly the Entities project''s namespace
+      (Store.Entities), with no extra segments
+
+      namespace Store.Entities.Models;'
+  approved_notes:
+  - words: namespace to be exactly the Entities project's namespace
+    what: the note about an entity's namespace
+  - words: entity classes to be in the Entities project
+    what: the note about an entity outside the Entities project
+  never_a_violation: The notes of rule {rule:hw05-entity-location-note} about an entity's project or namespace.
+- id: hw05-dbcontext-location-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When the DbContext class is not in the Repositories project, add a note above the class, in the
+    wording of this rule's example; never move it.
+  files:
+  - .cs
+  when_found:
+  - hw05-dbcontext-in-repositories
+  origin:
+    source: intake
+    quote: The DbContext is in the Repositories project. If it is elsewhere it still counts, and the student
+      gets a note only
+    item: requirements.architecture.3
+  status: approved
+  note_section: for_you
+  example:
+    file: Data/ShopContext.cs
+    find: '    public partial class ShopContext : DbContext'
+    replace: "    //The assignment asks the DbContext to be in the Repositories project\n    public partial\
+      \ class ShopContext : DbContext"
+  approved_notes:
+  - words: asks the DbContext to be in the Repositories project
+    what: the note about a DbContext outside the Repositories project
+  never_a_violation: The note of rule {rule:hw05-dbcontext-location-note} about the DbContext's project.
+- id: hw05-dbcontext-injection-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When the DbContext is created with `new`, never registered with `AddDbContext`, or no repository
+    takes it in its constructor, add a note above the line where the DbContext is created or used (above
+    the repository's constructor or field if there is no such line), in the wording of this rule's example;
+    never add the registration, the constructor parameter or remove the `new`.
+  files:
+  - .cs
+  when_found:
+  - hw05-add-dbcontext
+  - hw05-repository-takes-dbcontext
+  - hw05-no-new-dbcontext
+  origin:
+    source: developer
+    quote: edited by hand before approval
+  status: approved
+  note_section: for_you
+  example:
+    file: Repositories/ProductRepository.cs
+    find: '        private readonly ShopContext _context = new ShopContext();'
+    replace: "        //Who creates this ShopContext? The assignment asks to register it with AddDbContext\
+      \ in Program.cs and receive it in the constructor\n        private readonly ShopContext _context\
+      \ = new ShopContext();"
+  approved_notes:
+  - words: register it with AddDbContext
+    what: the note about a DbContext that is created with new or not injected
+  never_a_violation: The note of rule {rule:hw05-dbcontext-injection-note} about registering and receiving
+    the DbContext.
+- id: hw05-async-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When a public method is not async, a synchronous database call or a blocking call (`.Result`,
+    `.Wait()`, `GetAwaiter().GetResult()`) is used, or a method is `async void`, add a note above that
+    method or line, in the wording of this rule's example; never change the signature or the code. The
+    password-strength service's methods are never noted.
+  files:
+  - .cs
+  when_found:
+  - hw05-methods-async
+  - hw05-no-blocking-calls
+  - hw05-no-async-void
+  origin:
+    source: intake
+    quote: Every public method of the repositories, services and controllers, and of their interfaces,
+      is async and returns Task or Task<T>, except the password-strength service's methods
+    item: requirements.clean_code.2
+  status: approved
+  note_section: for_you
+  example:
+    file: Repositories/ProductRepository.cs
+    find: '        public List<Product> GetAll()'
+    replace: "        //The assignment asks all functions to use async/await: return Task<List<Product>>\
+      \ and await ToListAsync()\n        public List<Product> GetAll()"
+  approved_notes:
+  - words: asks all functions to use async/await
+    what: the note about a method that is not async
+  never_a_violation: The note of rule {rule:hw05-async-note} about using async/await.
+- id: hw05-db-names-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When the DbContext's or the database's name says nothing about the app, add a note above the DbContext
+    class (or the line that names the database), in the wording of this rule's example; never rename anything.
+  files:
+  - .cs
+  when_found:
+  - hw05-db-names
+  origin:
+    source: intake
+    quote: 'The database''s and the DbContext''s names are logical: meaningful names that relate to the
+      app''s domain'
+    item: requirements.clean_code.1
+  status: approved
+  note_section: for_you
+  example:
+    file: Repositories/MyDbContext.cs
+    find: '    public partial class MyDbContext : DbContext'
+    replace: "    //The assignment asks the DbContext and the database to have logical names that relate\
+      \ to the app (for example ShopContext for a shop)\n    public partial class MyDbContext : DbContext"
+  approved_notes:
+  - words: logical names that relate to the app
+    what: the note about an unclear DbContext or database name
+  never_a_violation: The note of rule {rule:hw05-db-names-note} about the DbContext's or the database's
+    name.
+examples:
+- id: hw05-injection-async-old-file
+  applies_to:
+  - fixer
+  - judge
+  files:
+  - .cs
+  origin:
+    source: inferred
+  status: approved
+  situation: '`Repositories/ProductRepository.cs` creates the context with `new ShopContext()` (finding
+    `hw05-no-new-dbcontext`), and `GetAll` is a synchronous method returning `List<Product>` (finding
+    `hw05-methods-async`). `Products.txt`, the old data file, is still committed (finding `hw05-old-data-file-removed`).'
+  plan: '{"edits": [{"file": "Repositories/ProductRepository.cs", "find": "        private readonly ShopContext
+    _context = new ShopContext();", "replace": "        //Who creates this ShopContext? The assignment
+    asks to register it with AddDbContext in Program.cs and receive it in the constructor\n        private
+    readonly ShopContext _context = new ShopContext();", "kind": "note", "finding_ids": ["hw05-no-new-dbcontext"],
+    "reason": "The repository creates the DbContext with new instead of receiving it.", "fallback_note":
+    null, "note_section": "for_you"}, {"file": "Repositories/ProductRepository.cs", "find": "        public
+    List<Product> GetAll()", "replace": "        //The assignment asks all functions to use async/await:
+    return Task<List<Product>> and await ToListAsync()\n        public List<Product> GetAll()", "kind":
+    "note", "finding_ids": ["hw05-methods-async"], "reason": "A public repository method is not async.",
+    "fallback_note": null, "note_section": "for_you"}], "files_notes": ["Products.txt is still in the
+    repo. The assignment asks for no trace of the old data file: you can remove it from the repository"]}'

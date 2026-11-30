@@ -1,0 +1,398 @@
+# Approved on 2026-11-29 through the authoring graph (design §8.3); origins kept.
+id: hw05
+order: 5
+title: Entity Framework and a database
+taught_techniques:
+- controllers
+- http endpoints
+- text-file storage
+- client pages with fetch
+- layer projects
+- dependency injection
+- Entity Framework
+- DbContext and DbSet
+- database-first scaffolding
+- async/await
+lenient_notes:
+- From HW5 on, async/await is required (see hw05-methods-async), whatever the earlier general note says
+- Names of identifiers are not judged, except the names of the database and the DbContext (hw05-db-names)
+- Scaffolded code (the DbContext's OnModelCreating and partial methods, entity classes with nullable properties)
+  is not judged for style or naming
+- text: A connection string written in the DbContext (OnConfiguring or UseSqlServer) is fine; do not judge
+    where it is kept
+  until: hw05
+- An entity class in a subfolder of the Entities project (for example Entities/Models) is fine when its
+  namespace is still the Entities project's namespace
+- A DbContext outside the Repositories project is only a note; it still counts for the other requirements
+- The database may be created with code-first migrations instead of scaffolding it from an existing database
+- The password-strength service's methods may be synchronous
+applies_when:
+  check: code_patterns
+  params:
+    patterns:
+    - :\s*(?:\w+\.)*\w*DbContext\b
+    where: code
+    must: present
+requirements:
+- id: hw05-entities-in-project
+  kind: custom
+  title: The entity classes (the types of the DbContext's DbSet properties) are in the Entities project
+  severity: major
+  check: classes_in_role
+  params:
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      entities:
+        name: entit|enit|model|dto|domain
+      services:
+        name: servi|business|\bbl\b|logic
+      repositories:
+        name: repositor|\bdal\b|data|access
+    role: entities
+    select:
+      entities_of_bases:
+      - DbContext
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The entity classes (the types of the DbContext's DbSet properties) are in the Entities project
+    item: requirements.architecture.1
+  status: approved
+- id: hw05-entity-namespace
+  kind: custom
+  title: An entity's namespace is exactly the Entities project's namespace
+  description: A different or extra segment, before or after, gets a note only. An entity in a subfolder
+    of the Entities project is fine while its namespace stays the project's.
+  severity: minor
+  allowed_alternatives:
+  - An entity class may be in a subfolder of the Entities project (for example Entities/Models) when its
+    namespace is still the Entities project's namespace
+  check: namespace_matches_project
+  params:
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      entities:
+        name: entit|enit|model|dto|domain
+      services:
+        name: servi|business|\bbl\b|logic
+      repositories:
+        name: repositor|\bdal\b|data|access
+    select:
+      entities_of_bases:
+      - DbContext
+    role: entities
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: An entity's namespace is exactly the Entities project's namespace. A different or extra segment,
+      before or after, gets a note only
+    item: requirements.architecture.2
+  status: approved
+- id: hw05-dbcontext-in-repositories
+  kind: custom
+  title: The DbContext is in the Repositories project
+  description: If it is in another project it still counts for the other requirements, and the student
+    gets a note only.
+  severity: minor
+  allowed_alternatives:
+  - 'The DbContext may be in another project: it is still used by the other requirements and the student
+    gets a note only'
+  check: classes_in_role
+  params:
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      entities:
+        name: entit|enit|model|dto|domain
+      services:
+        name: servi|business|\bbl\b|logic
+      repositories:
+        name: repositor|\bdal\b|data|access
+    role: repositories
+    select:
+      bases:
+      - DbContext
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The DbContext is in the Repositories project. If it is elsewhere it still counts, and the student
+      gets a note only
+    item: requirements.architecture.3
+  status: approved
+- id: hw05-add-dbcontext
+  kind: custom
+  title: The DbContext is registered with AddDbContext in the API project
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \bAddDbContext\w*\s*[<(]
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: developer
+    quote: edited by hand before approval
+  status: approved
+- id: hw05-repository-takes-dbcontext
+  kind: custom
+  title: A repository takes the DbContext in its constructor
+  description: At least one class in the Repositories project takes the DbContext as a constructor parameter.
+  severity: major
+  check: constructor_takes_class
+  params:
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      entities:
+        name: entit|enit|model|dto|domain
+      services:
+        name: servi|business|\bbl\b|logic
+      repositories:
+        name: repositor|\bdal\b|data|access
+    consumer: repositories
+    select:
+      bases:
+      - DbContext
+  depends_on:
+  - hw05-add-dbcontext
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: A repository takes the DbContext in its constructor (at least one class in the Repositories
+      project does). It depends on the AddDbContext requirement, so a repo with no Entity Framework is
+      reported once
+    item: requirements.architecture.5
+  status: approved
+- id: hw05-no-new-dbcontext
+  kind: custom
+  title: No class creates the DbContext with new
+  description: The DI container creates it. Checked in the Repositories, Services and API projects.
+  severity: major
+  check: no_concrete_construction
+  params:
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      entities:
+        name: entit|enit|model|dto|domain
+      services:
+        name: servi|business|\bbl\b|logic
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+    - services
+    - api
+    of_selected:
+      bases:
+      - DbContext
+  depends_on:
+  - hw05-add-dbcontext
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: No class creates the DbContext with new, in the Repositories, Services or API projects. It
+      depends on the AddDbContext requirement
+    item: requirements.architecture.6
+  status: approved
+- id: hw05-methods-async
+  kind: custom
+  title: Every public method of the repositories, services and controllers (and their interfaces) is async
+    and returns Task or Task<T>
+  description: 'The password-strength service''s methods (and its interface''s) are left out: they may
+    be synchronous.'
+  severity: major
+  allowed_alternatives:
+  - 'The password-strength service''s methods may be synchronous: the strength library has no async call'
+  check: methods_async
+  params:
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      entities:
+        name: entit|enit|model|dto|domain
+      services:
+        name: servi|business|\bbl\b|logic
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+    - services
+    - api
+    exclude:
+    - (?i)password|strength|(Result|Response|Request|Dto|DTO)$
+    exclude_bases:
+    - DbContext$
+    exclude_db_entities: true
+    exclude_methods:
+    - ^(Main|Dispose|ToString|Equals|GetHashCode)$
+    exclude_modifiers:
+    - override
+    - static
+  feedback: notes_only
+  origin:
+    source: developer
+    quote: edited by hand before approval
+  status: approved
+- id: hw05-no-blocking-calls
+  kind: custom
+  title: No synchronous database or blocking call on the data path
+  description: SaveChanges(), Find(), ToList(), FirstOrDefault() and similar on a DbSet, .Result, .Wait()
+    and .GetAwaiter().GetResult() do not appear in the repositories, services or API projects.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \.SaveChanges\s*\(
+    - \b(?:{dbset})\b(?:\s*\.\s*\w+(?:\s*<[^<>]*>)?\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\s*\.\s*(?:Find|ToList|ToArray|First|FirstOrDefault|Last|LastOrDefault|Single|SingleOrDefault|Any|Count|Sum|Max|Min)\s*\(
+    - \.Result\b
+    - \.Wait\s*\(
+    - \.GetAwaiter\s*\(\s*\)\s*\.GetResult\s*\(
+    where: code
+    must: absent
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      services:
+        name: servi|business|\bbl\b|logic
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - api
+    - services
+    - repositories
+    exclude_paths:
+    - '**/Migrations/**'
+  feedback: notes_only
+  origin:
+    source: developer
+    quote: edited by hand before approval
+  status: approved
+- id: hw05-no-async-void
+  kind: custom
+  title: No async void methods
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \basync\s+void\b
+    where: code
+    must: absent
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: No async void methods
+    item: requirements.clean_code.4
+  status: approved
+- id: hw05-no-file-access
+  kind: custom
+  title: No code reads or writes a file
+  description: 'No File.*, StreamReader, StreamWriter or FileStream anywhere in the code: the data is
+    in the database now.'
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \bFile\.\w+
+    - \bStreamReader\b
+    - \bStreamWriter\b
+    - \bFileStream\b
+    where: code
+    must: absent
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'No code reads or writes a file: no File.*, StreamReader, StreamWriter or FileStream'
+    item: requirements.general.1
+  status: approved
+- id: hw05-no-old-file-name
+  kind: custom
+  title: No path or name of the old data file is left in a string in the code
+  description: No string in the code names a .txt, .csv, .dat or .json data file.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - (?i)\.(?:txt|csv|dat)\b
+    - \A(?!/?(?:openapi|swagger)/).*?\.json\b
+    where: strings
+    must: absent
+    exclude_paths:
+    - '**/Migrations/**'
+  feedback: notes_only
+  origin:
+    source: developer
+    quote: edited by hand before approval
+  status: approved
+- id: hw05-old-data-file-removed
+  kind: structure
+  title: The old data file is no longer committed in the repo
+  description: 'A note only: the file is not removed by the review.'
+  severity: minor
+  check: not_committed
+  params:
+    patterns:
+    - '*.txt'
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'The old data file is no longer committed in the repo, and no comment still mentions it. A
+      note only: the file is not removed'
+    item: requirements.general.3
+  status: approved
+- id: hw05-no-file-comments
+  kind: code
+  title: No comment still mentions the old data file
+  severity: minor
+  feedback: notes_only
+  reviewer_guidance: 'Read the comments in the C# files. A finding: a comment that still mentions the
+    old data file (its name, its path, or reading and writing a text file). Not a finding: a comment about
+    the database or Entity Framework, or about anything else.'
+  lenient_notes:
+  - Do not judge other comments, or whether a comment exists
+  concerns:
+    files:
+    - '**/*.cs'
+  origin:
+    source: intake
+    quote: no comment still mentions it
+    item: requirements.general.3
+  status: approved
+- id: hw05-db-names
+  kind: code
+  title: The database's and the DbContext's names are logical
+  description: Meaningful names that relate to the app's domain.
+  severity: minor
+  feedback: notes_only
+  reviewer_guidance: 'Find the DbContext class name and the database''s name (for example `Database=`
+    or `Initial Catalog=` in the connection string, or wherever the code names the database). A finding:
+    a name that says nothing about the app, such as `MyDbContext`, `Model1`, `Database1`, `TestDB`, `Context`,
+    `DbContext` alone, or a name that does not relate to what the app stores. Not a finding: a scaffolded
+    `<Database>Context` name when the database name is meaningful (for example `ShopContext` for a database
+    `Shop`).'
+  lenient_notes:
+  - Do not judge where the connection string is kept
+  - Do not judge the server name, table names, column names or the entities' names
+  - A connection string written in the DbContext is fine
+  concerns:
+    files:
+    - '**/*Context*.cs'
+    roles:
+    - repositories
+    - api
+  origin:
+    source: intake
+    quote: 'The database''s and the DbContext''s names are logical: meaningful names that relate to the
+      app''s domain'
+    item: requirements.clean_code.1
+  status: approved

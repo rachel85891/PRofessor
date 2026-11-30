@@ -37,14 +37,16 @@ def by_id(*ids: str) -> tuple[Assignment, ...]:
 def test_committed_assignments_folder_loads_general_and_hw01() -> None:
     assignments = catalog().list_assignments()
 
-    assert [(a.id, a.order) for a in assignments] == [
+    # A prefix: a later assignment in the folder must not break this test.
+    assert [(a.id, a.order) for a in assignments][:6] == [
         ("_general", 0),
         ("hw01", 1),
         ("hw02", 2),
         ("hw03", 3),
         ("hw04", 4),
+        ("hw05", 5),
     ]
-    general, hw01, *_ = assignments
+    general, hw01 = by_id("_general", "hw01")
     assert [(r.id, r.severity.value) for r in general.requirements] == [
         ("gen-build", "critical"),
         ("gen-controllers", "minor"),
@@ -90,7 +92,7 @@ def test_committed_assignments_folder_loads_general_and_hw01() -> None:
 
 
 def test_hw01_content_checks_and_wrong_login_statuses() -> None:
-    _, hw01, *_ = catalog().list_assignments()
+    (hw01,) = by_id("hw01")
     probes = {r.id: r.http_probes[0] for r in hw01.requirements if r.http_probes}
 
     assert probes["hw01-create"].expect_json is ExpectedJson.OBJECT
@@ -110,7 +112,7 @@ def test_hw01_content_checks_and_wrong_login_statuses() -> None:
 
 
 def test_hw01_positive_passwords_and_dependencies() -> None:
-    _, hw01, *_ = catalog().list_assignments()
+    (hw01,) = by_id("hw01")
     requirements = {r.id: r for r in hw01.requirements}
     positive = ("hw01-create", "hw01-login", "hw01-login-returns-user", "hw01-update")
     wrong = ("hw01-login-wrong", "hw01-login-wrong-204")
@@ -152,7 +154,7 @@ def test_round_for_hw01_selects_general_and_hw01() -> None:
 
 
 def test_the_created_user_id_is_captured_before_it_is_used() -> None:
-    _, hw01, *_ = catalog().list_assignments()
+    (hw01,) = by_id("hw01")
     probes = [p for r in hw01.requirements for p in r.http_probes]
 
     (capturing,) = [p for p in probes if p.capture is not None]
