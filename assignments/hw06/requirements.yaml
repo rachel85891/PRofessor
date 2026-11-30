@@ -1,0 +1,264 @@
+# Approved on 2026-11-30 through the authoring graph (design §8.3); origins kept.
+id: hw06
+order: 6
+title: Config, a log message and a product search
+taught_techniques:
+- controllers
+- http endpoints
+- layer projects
+- dependency injection
+- Entity Framework
+- DbContext and DbSet
+- async/await
+- LINQ queries
+lenient_notes:
+- The settings may be in several appsettings files (for example one for home and one for the seminar),
+  under any key names
+- The product search may use different parameter names than the example, as long as it filters the products
+  with LINQ
+- The log message is only required for the user login; logging errors is not required
+- Reading the settings with IConfiguration is enough; IOptions is not required
+- Names of identifiers are still not judged
+# Planner hand-fix 2026-11-30: the pattern accepts any namespace depth, as hw05's does.
+applies_when:
+  check: code_patterns
+  params:
+    patterns:
+    - :\s*(?:\w+\.)*\w*DbContext\b
+    where: code
+    must: present
+requirements:
+- id: hw06-no-score-number
+  kind: custom
+  title: The password strength threshold is not written as a number in the code
+  description: No number is compared with .Score, or with a variable assigned from .Score; the threshold
+    is read from the config.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \.Score\s*(?:<=|>=|==|!=|<|>)\s*-?\d
+    - \d\s*(?:<=|>=|==|!=|<|>)\s*[\w.]*\.Score\b
+    - (?s)\b(\w+)\s*=[^;=]*\.Score\b[^;]*;.*?\b\1\s*(?:<=|>=|==|!=|<|>)\s*-?\d
+    - (?s)\b(\w+)\s*=[^;=]*\.Score\b[^;]*;.*?\d\s*(?:<=|>=|==|!=|<|>)\s*\1\b
+    where: code
+    must: absent
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The password strength threshold is not written as a number in the code (no number compared
+      with .Score); it is read from the config
+    item: requirements.clean_code.1
+  status: approved
+- id: hw06-search-description
+  kind: custom
+  title: The product repository has a search method that filters the products by a description text
+  description: Where and Contains, written with LINQ.
+  severity: critical
+  allowed_alternatives:
+  - The parameter names may differ from the example, as long as the products are filtered with LINQ
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\.Where\s*\(.*?\.Contains\s*\(
+    where: code
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'The product repository has a search method: it filters the products by a description text
+      (Where and Contains)'
+    item: requirements.architecture.1
+  status: approved
+- id: hw06-search-price
+  kind: custom
+  title: The product search also filters by a minimum and a maximum price
+  description: A Price property is compared with >= and with <=.
+  severity: major
+  allowed_alternatives:
+  - The parameter names may differ from the example, as long as the products are filtered with LINQ
+  check: code_patterns
+  params:
+    patterns:
+    - (?is)\bPrice\b\s*>=.*\bPrice\b\s*<=|\bPrice\b\s*<=.*\bPrice\b\s*>=
+    where: code
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  depends_on:
+  - hw06-search-description
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The product search also filters by a minimum and a maximum price
+    item: requirements.architecture.2
+  status: approved
+- id: hw06-search-categories
+  kind: custom
+  title: The product search also filters by a list of category ids
+  description: A .Contains( call whose argument is a Category property of the product.
+  severity: major
+  allowed_alternatives:
+  - The parameter names may differ from the example, as long as the products are filtered with LINQ
+  check: code_patterns
+  params:
+    patterns:
+    - (?i)\.Contains\s*\(\s*[\w.?!]*Category[\w.?!]*\s*\)
+    where: code
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  depends_on:
+  - hw06-search-description
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The product search also filters by a list of category ids
+    item: requirements.architecture.3
+  status: approved
+- id: hw06-search-paging
+  kind: custom
+  title: The product search is paged (Skip and Take) and returns the total count (CountAsync)
+  description: Skip, Take and a count (CountAsync or Count) appear in the repository code.
+  severity: major
+  allowed_alternatives:
+  - The parameter names may differ from the example, as long as the products are filtered with LINQ
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\A(?=.*\.Skip\s*\()(?=.*\.Take\s*\()(?=.*(?:\.CountAsync\s*[<(]|\.Count\b)).
+    where: code
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  depends_on:
+  - hw06-search-description
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The product search is paged (Skip and Take) and returns the total count (CountAsync)
+    item: requirements.architecture.4
+  status: approved
+- id: hw06-connection-string-not-in-code
+  kind: custom
+  title: The connection string is not written as a string in the code
+  description: No string in the C# code looks like a connection string.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - (?i)\b(?:Server|Data Source|Initial Catalog|Database)\s*=
+    where: strings
+    must: absent
+    exclude_paths:
+    - '**/Migrations/**'
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The connection string is in an appsettings file, and is not written as a string in the code
+    item: requirements.general.1
+  status: approved
+- id: hw06-appsettings-exists
+  kind: custom
+  title: The connection string is in an appsettings file
+  description: A .json file in the repo has a ConnectionStrings section.
+  severity: major
+  allowed_alternatives:
+  - The settings may be in several appsettings files (for example one for home and one for the seminar),
+    under any key names
+  check: code_patterns
+  params:
+    patterns:
+    - ConnectionStrings
+    where: both
+    must: present
+    suffixes:
+    - .json
+    exclude_paths:
+    - '**/bin/**'
+    - '**/obj/**'
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The connection string is in an appsettings file, and is not written as a string in the code
+    item: requirements.general.1
+  status: approved
+- id: hw06-iconfiguration
+  kind: custom
+  title: The code reads values from the configuration (IConfiguration)
+  severity: major
+  allowed_alternatives:
+  - The settings may be in several appsettings files, under any key names
+  check: code_patterns
+  params:
+    patterns:
+    - \bIConfiguration\b
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The code reads values from the configuration (IConfiguration)
+    item: requirements.general.2
+  status: approved
+- id: hw06-ilogger-constructor
+  kind: custom
+  title: ILogger is injected into a class by its constructor
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \bILogger(?:\s*<[^<>]+>)?\s+\w+\s*[,)=]
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: ILogger is injected into a class by its constructor
+    item: requirements.general.3
+  status: approved
+- id: hw06-log-call
+  kind: custom
+  title: The code writes a log message with ILogger, not with Console.WriteLine
+  description: A Log call appears in the API, services or repositories projects. The log message is only
+    required for the user login so far.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \.\s*Log(?:Trace|Debug|Information|Warning|Error|Critical)?\s*\(
+    where: code
+    must: present
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      services:
+        name: servi|business|\bbl\b|logic
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - api
+    - services
+    - repositories
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The code writes a log message with ILogger (a Log call in the API, services or repositories),
+      not with Console.WriteLine
+    item: requirements.general.4
+  status: approved

@@ -1,0 +1,150 @@
+# yaml-language-server: $schema=../../course/schemas/review_rules.schema.json
+# Approved on 2026-11-30 through the authoring graph (design §8.3); origins kept.
+rules:
+- id: hw06-config-note
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: note_only
+  text: Config is taught in HW6, so a note may say that the connection string and the password strength
+    parameter belong in `appsettings` and are read with `IConfiguration`. When a connection string is
+    written in the code, or a number is compared with `.Score`, add a note above that line, in the wording
+    of this rule's example; never move the string, add an `appsettings` file, add a constructor parameter
+    or change the code. Several `appsettings` files (for example one for home and one for the seminar)
+    and any key names are fine. Never mention `IOptions`.
+  files:
+  - .cs
+  when_found:
+  - hw06-connection-string-not-in-code
+  - hw06-appsettings-exists
+  - hw06-no-score-number
+  - hw06-iconfiguration
+  replaces: connection-string
+  origin:
+    source: task_text
+    quote: the connection string goes in `appsettings`
+  status: approved
+  note_section: for_you
+  example:
+    file: Repositories/ShopContext.cs
+    find: '        => optionsBuilder.UseSqlServer("Server=.;Database=Shop;Trusted_Connection=True;");'
+    replace: "        //The assignment asks to keep the connection string in appsettings and read it with\
+      \ IConfiguration, not to write it in the code\n        => optionsBuilder.UseSqlServer(\"Server=.;Database=Shop;Trusted_Connection=True;\"\
+      );"
+  approved_notes:
+  - words: keep the connection string in appsettings
+    what: the note about a connection string written in the code
+  never_a_violation: The note of rule {rule:hw06-config-note} about keeping the connection string or the
+    password strength parameter in appsettings.
+- id: hw06-log-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When no class receives `ILogger` in its constructor, or no log message is written with `ILogger`,
+    add one note above the user login code (above the class constructor if there is no such line), in
+    the wording of this rule's example; never add the parameter, the field or the call.
+  files:
+  - .cs
+  when_found:
+  - hw06-ilogger-constructor
+  - hw06-log-call
+  origin:
+    source: task_text
+    quote: Add a log message
+  status: approved
+  note_section: for_you
+  example:
+    file: Services/UserService.cs
+    find: '        public async Task<User?> Login(string userName, string password)'
+    replace: "        //The assignment asks to write a log message with ILogger when a user logs in: receive\
+      \ ILogger<UserService> in the constructor and call it here\n        public async Task<User?> Login(string\
+      \ userName, string password)"
+  approved_notes:
+  - words: write a log message with ILogger
+    what: the note about a missing ILogger or log message
+  never_a_violation: The note of rule {rule:hw06-log-note} about writing a log message with ILogger.
+- id: hw06-search-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When the product search is missing or lacks a filter (description, prices, category ids) or paging
+    with the total count, add one note above the search method (above the repository class if there is
+    no method), in the wording of this rule's example; never write the search. The parameter names may
+    differ.
+  files:
+  - .cs
+  when_found:
+  - hw06-search-description
+  - hw06-search-price
+  - hw06-search-categories
+  - hw06-search-paging
+  origin:
+    source: task_text
+    quote: Implement the search in the product repository
+  status: approved
+  note_section: for_you
+  example:
+    file: Repositories/ProductRepository.cs
+    find: '    public class ProductRepository : IProductRepository'
+    replace: "    //The assignment asks for a product search with LINQ: filter by description, minimum\
+      \ and maximum price and category ids, page with Skip and Take, and return the total count with CountAsync\n\
+      \    public class ProductRepository : IProductRepository"
+  approved_notes:
+  - words: asks for a product search with LINQ
+    what: the note about a missing or incomplete product search
+  never_a_violation: The note of rule {rule:hw06-search-note} about the product search.
+- id: hw06-no-error-logging
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'Never mention logging errors (`LogError`, logging in a `catch`): the log message is only required
+    for the user login so far.'
+  origin:
+    source: intake
+    quote: Logging errors (the log message is only required for the user login so far)
+    item: lecturer_decisions.not_to_mention.1
+  status: approved
+  forbidden_text:
+  - pattern: \blog(?:ging)?\s+(?:the\s+)?errors?\b|\bLogError\b
+    ignore_case: true
+    new_only: true
+    message: added text must never mention logging errors (only the user login log is required)
+- id: hw06-no-console-in-search
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: Never mention a leftover `Console.WriteLine` in the product search.
+  origin:
+    source: intake
+    quote: A leftover Console.WriteLine in the search
+    item: lecturer_decisions.not_to_mention.2
+  status: approved
+  forbidden_text:
+  - text: Console.WriteLine
+    new_only: true
+    message: added text must never mention Console.WriteLine in the search
+- id: hw06-ioptions-not-taught
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: '`IOptions` has not been taught: never mention it or ask for it. Reading values with `IConfiguration`
+    is what the assignment asks for.'
+  origin:
+    source: intake
+    quote: IOptions
+    item: not_yet_taught.1
+  status: approved
+  forbidden_text:
+  - pattern: \bIOptions
+    new_only: true
+    message: added text must never mention IOptions (not taught yet)
+examples: []

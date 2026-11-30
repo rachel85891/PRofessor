@@ -38,13 +38,14 @@ def test_committed_assignments_folder_loads_general_and_hw01() -> None:
     assignments = catalog().list_assignments()
 
     # A prefix: a later assignment in the folder must not break this test.
-    assert [(a.id, a.order) for a in assignments][:6] == [
+    assert [(a.id, a.order) for a in assignments][:7] == [
         ("_general", 0),
         ("hw01", 1),
         ("hw02", 2),
         ("hw03", 3),
         ("hw04", 4),
         ("hw05", 5),
+        ("hw06", 6),
     ]
     general, hw01 = by_id("_general", "hw01")
     assert [(r.id, r.severity.value) for r in general.requirements] == [
