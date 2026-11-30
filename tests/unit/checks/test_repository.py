@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from hw_checker.checks.deterministic.builtin import builtin_checks
 from hw_checker.checks.deterministic.repository import (
     GitignoreCoversParams,
     NoAbsolutePathsParams,
@@ -14,6 +15,7 @@ from hw_checker.checks.deterministic.repository import (
     no_absolute_paths,
     not_committed,
 )
+from hw_checker.checks.registry import CheckRegistry
 from hw_checker.domain import (
     Assignment,
     CheckInput,
@@ -170,6 +172,67 @@ def test_not_committed_lists_five_examples_and_the_total(tmp_path: Path) -> None
 
 def test_without_git_state_not_committed_is_not_evaluated(tmp_path: Path) -> None:
     assert not_committed(check_input(tmp_path), COMMITTED) is NotEvaluatedReason.ENVIRONMENT_ISSUE
+
+
+# ---------------------------------------------------------------- not_committed: exclude
+
+OLD_FILE = NotCommittedParams(
+    patterns=("*.txt",),
+    exclude=("obj/", "bin/", "logger-*.txt", "*.FileListAbsolute.txt"),
+)
+NO_EXCLUDE = NotCommittedParams(patterns=("*.txt",))
+LOGS_AND_OUTPUT = (
+    "obj/Debug/net8.0/App.csproj.FileListAbsolute.txt",
+    "WebApi/obj/x.txt",
+    "Logger/logger-2026-11-25.txt",
+)
+
+
+@pytest.mark.parametrize("path", ["Data/users.txt", "Repositories/Users.txt"])
+def test_a_real_data_file_still_fails_with_exclude(tmp_path: Path, path: str) -> None:
+    finding = only_finding(not_committed(check_input(tmp_path, (path,)), OLD_FILE))
+
+    assert f"`{path}`" in finding.message_en
+
+
+@pytest.mark.parametrize("path", LOGS_AND_OUTPUT)
+def test_excluded_paths_pass(tmp_path: Path, path: str) -> None:
+    assert not_committed(check_input(tmp_path, (path,)), OLD_FILE) == ()
+
+
+def test_a_data_file_next_to_a_log_is_named_alone(tmp_path: Path) -> None:
+    tracked = ("Data/users.txt", *LOGS_AND_OUTPUT)
+
+    finding = only_finding(not_committed(check_input(tmp_path, tracked), OLD_FILE))
+
+    assert "`Data/users.txt`. Total: 1." in finding.message_en
+    assert "logger" not in finding.message_en and "obj" not in finding.message_en
+
+
+def test_without_exclude_everything_fails_as_before(tmp_path: Path) -> None:
+    tracked = ("Data/users.txt", *LOGS_AND_OUTPUT)
+
+    finding = only_finding(not_committed(check_input(tmp_path, tracked), NO_EXCLUDE))
+
+    assert "Total: 4." in finding.message_en
+
+
+def test_exclude_defaults_to_nothing() -> None:
+    assert NotCommittedParams(patterns=("bin/",)).exclude == ()
+
+
+@pytest.mark.parametrize("pattern", ["", " bin/", "a/bin/", "/bin/", "!bin/", "bin\\", "bin//"])
+def test_exclude_must_be_gitignore_names(pattern: str) -> None:
+    with pytest.raises(ValidationError):
+        NotCommittedParams(patterns=("*.txt",), exclude=(pattern,))
+
+
+def test_an_invalid_exclude_is_a_load_problem() -> None:
+    problems = CheckRegistry(builtin_checks()).validate_params(
+        "not_committed", {"patterns": ("*.txt",), "exclude": ("a/b",)}
+    )
+
+    assert problems
 
 
 # ---------------------------------------------------------------- no_absolute_paths
