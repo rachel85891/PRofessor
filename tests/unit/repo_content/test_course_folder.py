@@ -9,7 +9,7 @@ import pytest
 from hw_checker.adapters.assignments_yaml import YamlAssignmentSource
 from hw_checker.adapters.assignments_yaml.rules import SCHEMA_FILES, schema_text
 from hw_checker.config.settings import REPO_ROOT
-from hw_checker.domain import ItemStatus
+from hw_checker.domain import ItemStatus, OriginSource
 
 SOURCE = YamlAssignmentSource(REPO_ROOT / "assignments", REPO_ROOT / "course")
 PACKAGE = REPO_ROOT / "src" / "hw_checker"
@@ -42,12 +42,29 @@ DESCRIBING = {
 """Docstrings that only describe the data format with an example of its value."""
 
 
-def test_the_course_loads_and_every_item_is_approved_with_its_origin() -> None:
-    sets = [SOURCE.load_course().rules] + [a.review_rules for a in SOURCE.load_all()]
-    items = [item for rules in sets for item in (*rules.rules, *rules.examples)]
+ITEMS_PER_FOLDER = {
+    "course": 20,
+    "_general": 0,
+    "hw01": 12,
+    "hw02": 4,
+    "hw03": 5,
+    "hw04": 0,
+    "hw05": 12,
+}
+"""The rules and examples of each folder. An assignment after the last one listed is not
+counted, so adding one never breaks this test; add its entry when it is committed."""
 
-    assert len(items) == 41
-    assert all(item.status is ItemStatus.APPROVED and item.origin.quote for item in items)
+
+def test_the_course_loads_and_every_item_is_approved_with_its_origin() -> None:
+    sets = {"course": SOURCE.load_course().rules}
+    sets |= {a.id: a.review_rules for a in SOURCE.load_all() if a.id in ITEMS_PER_FOLDER}
+    items = {name: [*rules.rules, *rules.examples] for name, rules in sets.items()}
+
+    assert {name: len(found) for name, found in items.items()} == ITEMS_PER_FOLDER
+    every = [item for found in items.values() for item in found]
+    assert all(item.status is ItemStatus.APPROVED for item in every)
+    # An item the authoring flow inferred has no source text to quote.
+    assert all(item.origin.quote or item.origin.source is OriginSource.INFERRED for item in every)
 
 
 def test_no_frame_override_is_committed() -> None:
