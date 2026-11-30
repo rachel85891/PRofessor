@@ -71,11 +71,13 @@ class GitignoreCoversParams(BaseModel):
 
 
 class NotCommittedParams(BaseModel):
-    """`patterns`: build or IDE files that must not be tracked by git."""
+    """`patterns`: files that must not be tracked by git; `exclude`: optional patterns
+    (same syntax) for tracked paths that are never reported, even when a pattern matches."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     patterns: tuple[IgnorePattern, ...] = Field(min_length=1)
+    exclude: tuple[IgnorePattern, ...] = ()
 
 
 class NoAbsolutePathsParams(BaseModel):
@@ -179,12 +181,14 @@ def gitignore_covers(
 @check(
     "not_committed",
     NotCommittedParams,
-    "No tracked file matches patterns (even one .gitignore lists now: it was committed).",
+    "No tracked file matches patterns (even one .gitignore lists now: it was committed), "
+    "except paths that match an optional exclude pattern.",
 )
 def not_committed(
     check_input: CheckInput, params: NotCommittedParams
 ) -> tuple[Finding, ...] | NotEvaluatedReason:
-    """One finding listing the tracked folders and files that match a pattern."""
+    """One finding listing the tracked folders and files that match a pattern and no
+    `exclude` pattern."""
     tracked = check_input.tracked
     if tracked is None:
         return NotEvaluatedReason.ENVIRONMENT_ISSUE
@@ -192,6 +196,7 @@ def not_committed(
         {
             unit
             for path in tracked.paths
+            if not _excluded(path, params.exclude)
             for pattern in params.patterns
             if (unit := matched_unit(pattern, path)) is not None
         }
@@ -204,6 +209,10 @@ def not_committed(
         first=units[0],
     )
     return (deterministic_finding(check_input, message, units),)
+
+
+def _excluded(path: str, exclude: tuple[str, ...]) -> bool:
+    return any(matched_unit(pattern, path) is not None for pattern in exclude)
 
 
 def _has_gitignore(tracked: TrackedFiles) -> bool:
