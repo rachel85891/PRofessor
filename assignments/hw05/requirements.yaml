@@ -343,6 +343,13 @@ requirements:
   params:
     patterns:
     - '*.txt'
+    exclude:
+    - obj/
+    - bin/
+    - logger-*.txt
+    - nlog*.txt
+    - staticwebassets*.txt
+    - '*.FileListAbsolute.txt'
   feedback: notes_only
   origin:
     source: intake

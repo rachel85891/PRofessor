@@ -286,3 +286,22 @@ def test_every_approved_note_of_an_hw05_rule_appears_in_its_example_or_text() ->
         shown = rule.text + (rule.example.replace if rule.example else "")
         for note in rule.approved_notes:
             assert note.words.lower() in shown.lower(), (rule.id, note.words)
+
+
+def test_the_old_data_file_check_excludes_logs_and_build_output() -> None:
+    assert patterns("hw05-old-data-file-removed") == ["*.txt"]
+    assert strings("hw05-old-data-file-removed", "exclude") == [
+        "obj/",
+        "bin/",
+        "logger-*.txt",
+        "nlog*.txt",
+        "staticwebassets*.txt",
+        "*.FileListAbsolute.txt",
+    ]
+
+
+def test_the_general_not_committed_params_are_unchanged() -> None:
+    general = next(a for a in ALL if a.id == "_general")
+    uses = [r for r in general.requirements if r.check == "not_committed"]
+
+    assert [dict(r.params) for r in uses] == [{"patterns": ("bin/", "obj/", ".vs/", "*.user")}]
