@@ -1,0 +1,50 @@
+# DRAFT of assignments/hw06/intake.yaml, written by the planner on 2026-11-29 for Racheli's approval.
+# Sources: [L] the lecturer's text and answers (task.md), [R] Racheli's decisions, [S] survey of the clones (totals), [P] planner suggestion.
+# After the draft the planner hand-edits requirements.yaml: `applies_when` = the repo has a DbContext (as hw05), and the
+# course rule `connection-string` is replaced (its `replaces` waits for the HW05 planner's answer).
+# yaml-language-server: $schema=../../course/schemas/intake.schema.json
+
+id: hw06
+order: 6
+title: Config, a log message and a product search
+check_commit: latest              # [R] 2026-11-26, as hw05
+
+# [R] 2026-11-29: HW06 applies only to repos that have a DbContext (as hw05; the intake supports it since auth-1).
+applies_when:
+  check: code_patterns
+  params:
+    patterns: [':\s*(?:\w+\.)*\w*DbContext\b']
+    where: code
+    must: present
+
+taught: [controllers, http endpoints, layer projects, dependency injection, Entity Framework, DbContext and DbSet, async/await, LINQ queries]
+# [L] 2026-11-29: LINQ is taught. IOptions is not asked for, so it is not taught yet (ILogger is asked for by the task, so it is not listed here).
+not_yet_taught: [IOptions]
+
+lecturer_decisions:
+  accepted_alternatives:
+    - "The settings may be in several appsettings files (for example one for home and one for the seminar), under any key names"   # [L] 2026-11-29
+    - "The product search may be written with different parameter names than the example, as long as it filters the products with LINQ"   # [P]
+  not_to_mention:
+    - "Logging errors (the log message is only required for the user login so far)"   # [L] 2026-11-29
+    - "A leftover Console.WriteLine in the search"   # [R] 2026-11-29: she doesn't care
+  required_statuses: []   # [R] no new HTTP statuses: the search is checked in the repository only
+
+requirements:
+  return_values: []
+  clean_code:
+    # [L] "the password strength parameter should go there too". [S] 34 of 39 repos compare a number with .Score today.
+    - {text: "The password strength threshold is not written as a number in the code (no number compared with .Score); it is read from the config", severity: major}
+  architecture:
+    # [L] "Implement the search in the product repository", from the lecturer's example query. [P] one requirement per part, severity as agreed 2026-11-26.
+    - {text: "The product repository has a search method: it filters the products by a description text (Where and Contains)", severity: critical}
+    - {text: "The product search also filters by a minimum and a maximum price", severity: major}
+    - {text: "The product search also filters by a list of category ids", severity: major}
+    - {text: "The product search is paged (Skip and Take) and returns the total count (CountAsync)", severity: major}
+  general:
+    # [L] "the connection string goes in appsettings". [P] severity major (2026-11-26).
+    - {text: "The connection string is in an appsettings file, and is not written as a string in the code", severity: major}
+    - {text: "The code reads values from the configuration (IConfiguration)", severity: major}
+    # [L] "Add a log message"; [R] 2026-11-29: a message at the user login, success or not. [P] first: a log call anywhere in the layers (option A).
+    - {text: "ILogger is injected into a class by its constructor", severity: major}
+    - {text: "The code writes a log message with ILogger (a Log call in the API, services or repositories), not with Console.WriteLine", severity: major}
