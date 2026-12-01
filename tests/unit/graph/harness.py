@@ -40,6 +40,7 @@ from hw_checker.services.repo_fetch import RepoFetchService
 from hw_checker.services.reports import ReportService
 from hw_checker.services.roster import RosterService
 from hw_checker.services.run_record import RunRecordService
+from hw_checker.services.status import StatusService
 from tests.fakes.assignments import FakeAssignmentSource
 from tests.fakes.checks import FakeCheckCatalog, FakeRequirementChecker, Outcome
 from tests.fakes.clock import FakeClock
@@ -47,7 +48,7 @@ from tests.fakes.code_host import FakeCodeHost
 from tests.fakes.execution import FakeCodeRunner
 from tests.fakes.git import DEFAULT_SHA, FakeGitClient
 from tests.fakes.llm import FakeLLMClient
-from tests.fakes.reporting import FakeReportWriter
+from tests.fakes.reporting import FakeReportWriter, FakeStatusWriter
 from tests.fakes.roster import FakeRosterReader
 from tests.fakes.storage import InMemoryStorage
 from tests.unit.domain import builders
@@ -173,6 +174,7 @@ class Harness:
     partners: Mapping[str, str] = field(default_factory=dict)
     """The partner each roster row names, by the row's name."""
     report_writer: FakeReportWriter = field(default_factory=FakeReportWriter)
+    status_writer: FakeStatusWriter = field(default_factory=FakeStatusWriter)
     code_host: FakeCodeHost = field(default_factory=FakeCodeHost)
     propose: tuple[str, ...] = ()
     """Repo ids that get a pending fix proposal when their result is recorded."""
@@ -217,6 +219,9 @@ class Harness:
                 else RunRecordService(self.storage.runs, FakeClock())
             ),
             "reports": ReportService(self.report_writer),
+            "status": StatusService(
+                self.storage.runs, self.storage.proposals, self.status_writer, FakeClock()
+            ),
             "publishing": PublishService(
                 self.storage.proposals,
                 self.code_host,

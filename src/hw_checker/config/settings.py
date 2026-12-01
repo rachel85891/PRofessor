@@ -239,6 +239,15 @@ class StorageSettings(BaseModel):
     database_url: NonBlankText = "sqlite:///workspace/hw_checker.db"
 
 
+class StatusSettings(BaseModel):
+    """The status workbook the lecturer reads: each student's state on every assignment."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    workbook: Path | None = None
+    """Where the workbook is written; `<workspace_dir>/status/hw-status.xlsx` when None."""
+
+
 LlmRole = Literal["reviewer", "judge", "fixer", "writer", "author"]
 """The roles the LLM is called for (ADR 0008); code names a role, never a model."""
 LLM_ROLES: tuple[LlmRole, ...] = get_args(LlmRole)
@@ -449,6 +458,7 @@ class Settings(BaseSettings):
     git: GitSettings = GitSettings()
     runner: RunnerSettings = RunnerSettings()
     storage: StorageSettings = StorageSettings()
+    status: StatusSettings = StatusSettings()
     llm: LlmSettings = LlmSettings()
     github: GitHubSettings = GitHubSettings()
     github_token: SecretStr | None = None

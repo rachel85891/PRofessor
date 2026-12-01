@@ -78,6 +78,7 @@ from hw_checker.graph import (
 from hw_checker.ports import LLMClient
 from hw_checker.ports.llm import OutputT, TokenUsage
 from hw_checker.prompts import TEMPLATES_DIR
+from hw_checker.reporting.status_workbook import XlsxStatusWriter
 from hw_checker.reporting.writer import MarkdownReportWriter
 from hw_checker.services.assignments import AssignmentCatalogService
 from hw_checker.services.authoring import AuthoringService
@@ -90,6 +91,7 @@ from hw_checker.services.repo_fetch import RepoFetchService
 from hw_checker.services.reports import ReportService
 from hw_checker.services.roster import RosterService
 from hw_checker.services.run_record import RunRecordService
+from hw_checker.services.status import StatusService
 
 BYTES_PER_KB = 1024
 BYTES_PER_MB = 1024 * 1024
@@ -97,6 +99,9 @@ CLONES_FOLDER = "clones"
 RUNS_FOLDER = "runs"
 CHECKPOINTS_FILE = "checkpoints.sqlite"
 FIXER_CACHE_FILE = "fixer_cache.sqlite"
+STATUS_FOLDER = "status"
+STATUS_WORKBOOK = "hw-status.xlsx"
+"""`<workspace>/status/hw-status.xlsx`: the status workbook (private, never in git)."""
 AUTHORING_FOLDER = "authoring"
 """`<workspace>/authoring/<id>/`: the authoring reports and drafts (private)."""
 COURSE_PROMPTS = "prompts"
@@ -170,6 +175,12 @@ def build_graph_services(settings: Settings, fixer_llm: LLMClient | None = None)
         checks=checks,
         run_records=RunRecordService(storage.runs, clock),
         reports=ReportService(report_writer),
+        status=StatusService(
+            storage.runs,
+            storage.proposals,
+            XlsxStatusWriter(status_workbook_path(settings)),
+            clock,
+        ),
         publishing=PublishService(
             storage.proposals,
             build_code_host(settings),
@@ -194,6 +205,13 @@ def build_git_client(settings: Settings) -> LocalGitClient:
         network_retries=git.network_retries,
         retry_backoff_seconds=git.retry_backoff_seconds,
     )
+
+
+def status_workbook_path(settings: Settings) -> Path:
+    """Where the status workbook is written: the setting, else under the workspace."""
+    if settings.status.workbook is not None:
+        return settings.status.workbook
+    return settings.workspace_dir.resolve() / STATUS_FOLDER / STATUS_WORKBOOK
 
 
 def build_execution(settings: Settings) -> ExecutionService:

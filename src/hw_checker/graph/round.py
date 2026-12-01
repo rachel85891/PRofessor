@@ -29,8 +29,8 @@ def build_round_graph(
     cache: BaseCache[object] | None = None,
 ) -> RoundGraph:
     """Build `start_round → check_repo (Send per repo) → finish_round → write_round_report
-    → approval_gate`, with `approval_gate → publish_approved → write_round_report`
-    looping while proposals are pending (ADR 0018).
+    → update_status → approval_gate`, with `approval_gate → publish_approved →
+    write_round_report` looping while proposals are pending (ADR 0018).
 
     `assignments` is the catalog when the graph is built; it fixes the repo graph's
     assignment nodes. At most `max_parallel_repos` repos are checked at a time. Without a
@@ -106,6 +106,12 @@ def build_round_graph(
                 return {"round_errors": [f"write_round_report: {error}"]}
         return {"summary": summary}
 
+    def update_status(state: RoundState) -> Update:
+        # A failed write is a warning inside the service: it never fails the round.
+        with log_context(run_id=state["run_id"]):
+            services.status.update(state.get("roster_entries", []), assignments)
+        return {}
+
     def approval_gate(state: RoundState) -> Update:
         # The node runs again from the start when the round is resumed; nothing before
         # `interrupt` changes stored state (it only rewrites the diff files).
@@ -149,13 +155,15 @@ def build_round_graph(
     builder.add_node("check_repo", build_repo_graph(assignments, services, cache))
     builder.add_node("finish_round", finish_round)
     builder.add_node("write_round_report", write_round_report)
+    builder.add_node("update_status", update_status)
     builder.add_node("approval_gate", approval_gate)
     builder.add_node("publish_approved", publish_approved)
     builder.add_edge(START, "start_round")
     builder.add_conditional_edges("start_round", send_repos, ["check_repo", "finish_round"])
     builder.add_edge("check_repo", "finish_round")
     builder.add_edge("finish_round", "write_round_report")
-    builder.add_edge("write_round_report", "approval_gate")
+    builder.add_edge("write_round_report", "update_status")
+    builder.add_edge("update_status", "approval_gate")
     builder.add_conditional_edges(
         "approval_gate", after_gate, ["publish_approved", "approval_gate", END]
     )

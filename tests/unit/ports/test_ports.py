@@ -19,7 +19,7 @@ EXPECTED_PORTS = {
     "hw_checker.ports.execution": ["CodeRunner", "DatabaseProvisioner"],
     "hw_checker.ports.git": ["GitClient"],
     "hw_checker.ports.llm": ["LLMClient"],
-    "hw_checker.ports.reporting": ["ReportWriter"],
+    "hw_checker.ports.reporting": ["ReportWriter", "StatusWriter"],
     "hw_checker.ports.roster": ["RosterReader"],
     "hw_checker.ports.source_files": ["SourceFiles"],
     "hw_checker.ports.storage": ["FindingRepository", "ProposalRepository", "RunRepository"],

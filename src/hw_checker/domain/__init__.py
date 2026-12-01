@@ -158,6 +158,7 @@ from hw_checker.domain.roster import (
 )
 from hw_checker.domain.roster_status import RosterCounts, RosterEntry, RosterStatus
 from hw_checker.domain.run import (
+    CONDITION_REASONS,
     AssignmentResult,
     AssignmentVersion,
     FindingBrief,
@@ -173,6 +174,14 @@ from hw_checker.domain.run import (
     RunSummary,
     new_run_id,
 )
+from hw_checker.domain.status import (
+    AssignmentCell,
+    AssignmentStatus,
+    NotStartedItem,
+    StatusAssignment,
+    StatusReport,
+    StatusRow,
+)
 from hw_checker.domain.vcs import (
     BranchHead,
     CheckedCommit,
@@ -184,14 +193,17 @@ from hw_checker.domain.vcs import (
 )
 
 __all__ = [
+    "CONDITION_REASONS",
     "SCHEMA_DETAIL_PREFIX",
     "ApprovedNote",
     "ArchitectureEvidence",
     "ArchitectureSignal",
     "ArchitectureSignalKind",
     "Assignment",
+    "AssignmentCell",
     "AssignmentCondition",
     "AssignmentResult",
+    "AssignmentStatus",
     "AssignmentVersion",
     "BodyAdaptation",
     "BodyFieldNote",
@@ -257,6 +269,7 @@ __all__ = [
     "NotEvaluated",
     "NotEvaluatedOutcome",
     "NotEvaluatedReason",
+    "NotStartedItem",
     "NoteSection",
     "Origin",
     "OriginSource",
@@ -319,6 +332,9 @@ __all__ = [
     "SelfReview",
     "ServiceLifetime",
     "Severity",
+    "StatusAssignment",
+    "StatusReport",
+    "StatusRow",
     "StepStatus",
     "Student",
     "TaskEnd",

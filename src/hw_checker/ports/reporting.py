@@ -9,6 +9,7 @@ from hw_checker.domain import (
     RepoTarget,
     RosterWarning,
     RunSummary,
+    StatusReport,
 )
 from hw_checker.domain.base import DomainModel, Identifier, NonBlankStr
 
@@ -45,6 +46,19 @@ class RoundReportFiles(DomainModel):
     reports_dir: Path
     round_report: Path
     counts_file: Path
+
+
+class StatusWriter(Protocol):
+    """Writes the status workbook: one file, replaced whole on every update."""
+
+    def write(self, report: StatusReport) -> None:
+        """Write the workbook through a temporary file and replace the old one.
+
+        Raises:
+            StorageError: the file cannot be written or replaced (for example, it is open
+                in Excel).
+        """
+        ...
 
 
 class ReportWriter(Protocol):
