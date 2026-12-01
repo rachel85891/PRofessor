@@ -29,8 +29,8 @@ def build_round_graph(
     cache: BaseCache[object] | None = None,
 ) -> RoundGraph:
     """Build `start_round → check_repo (Send per repo) → finish_round → write_round_report
-    → approval_gate`, with `approval_gate → publish_approved → write_round_report` looping
-    while proposals are pending (ADR 0018).
+    → approval_gate`, with `approval_gate → publish_approved → write_round_report`
+    looping while proposals are pending (ADR 0018).
 
     `assignments` is the catalog when the graph is built; it fixes the repo graph's
     assignment nodes. At most `max_parallel_repos` repos are checked at a time. Without a
@@ -46,6 +46,7 @@ def build_round_graph(
         repos = services.roster.select_repos(
             roster.repos, tuple(state.get("repo_ids") or ()), state.get("limit")
         )
+        partners = services.roster.partner_names(roster)
         selected = services.assignments.select_for_round(state["assignment_id"])
         _require_built(selected, built_versions)
         services.execution.prepare()
@@ -55,7 +56,8 @@ def build_round_graph(
             "repos": list(repos),
             "selected_assignment_ids": [assignment.id for assignment in selected],
             "roster_warnings": list(roster.warnings),
-            "partners": services.roster.partner_names(roster),
+            "partners": partners,
+            "roster_entries": list(services.roster.entries(roster, repos)),
         }
 
     def send_repos(state: RoundState) -> list[Send] | str:
@@ -84,9 +86,9 @@ def build_round_graph(
             repo_id: Path(path) for repo_id, path in state.get("report_paths", {}).items()
         }
         order = [repo.repo_id for repo in state.get("repos", [])]
-        summary = RunSummary.from_run(run, order, report_paths).with_fixer(
-            state.get("llm_usage", []), state.get("fix_outcomes", [])
-        )
+        summary = RunSummary.from_run(
+            run, order, report_paths, state.get("roster_entries", [])
+        ).with_fixer(state.get("llm_usage", []), state.get("fix_outcomes", []))
         return {"summary": summary}
 
     def write_round_report(state: RoundState) -> Update:

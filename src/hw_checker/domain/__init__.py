@@ -156,6 +156,7 @@ from hw_checker.domain.roster import (
     Student,
     parse_github_url,
 )
+from hw_checker.domain.roster_status import RosterCounts, RosterEntry, RosterStatus
 from hw_checker.domain.run import (
     AssignmentResult,
     AssignmentVersion,
@@ -166,6 +167,7 @@ from hw_checker.domain.run import (
     RepoRunResult,
     RepoRunStatus,
     RepoSummary,
+    RosterReportRow,
     Run,
     RunStatus,
     RunSummary,
@@ -296,8 +298,12 @@ __all__ = [
     "ReviewRuleSet",
     "ReviewViolation",
     "ReviewedFiles",
+    "RosterCounts",
+    "RosterEntry",
+    "RosterReportRow",
     "RosterResult",
     "RosterRow",
+    "RosterStatus",
     "RosterWarning",
     "RosterWarningKind",
     "RouteResolution",
