@@ -25,6 +25,7 @@ from hw_checker.domain.errors import (
     InvalidAssignmentError,
     RepoUnavailableError,
     RosterError,
+    RunnerBusyError,
 )
 from hw_checker.graph import build_repo_graph
 from hw_checker.services.run_record import RunRecordService
@@ -225,6 +226,20 @@ def test_an_unready_environment_stops_the_round_before_it_starts(tmp_path: Path)
         harness.run()
 
     assert harness.storage.runs.list_runs() == ()
+
+
+def test_a_round_that_finds_the_runner_busy_leaves_no_record_and_no_clone(
+    tmp_path: Path,
+) -> None:
+    runner = FakeCodeRunner(environment_error=RunnerBusyError("another round is running"))
+    harness = Harness(tmp_path, runner=runner)
+
+    with pytest.raises(RunnerBusyError, match="another round is running"):
+        harness.run()
+
+    assert harness.storage.runs.list_runs() == ()
+    assert harness.git.cloned == []
+    assert "execute" not in runner.calls
 
 
 def test_an_assignment_changed_since_the_build_stops_the_round(tmp_path: Path) -> None:

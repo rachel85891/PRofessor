@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel, SecretStr
 
 from hw_checker import bootstrap
+from hw_checker.adapters.docker_runner.host_lock import HostLock, lock_file_path
 from hw_checker.adapters.git_local import LocalGitClient
 from hw_checker.adapters.github_api import GitHubCodeHost
 from hw_checker.adapters.llm_copilot_sdk import CopilotSdkLLMClient
@@ -41,7 +42,7 @@ from hw_checker.domain import (
     Severity,
     StepStatus,
 )
-from hw_checker.domain.errors import ExecutionEnvironmentError, LLMError
+from hw_checker.domain.errors import ExecutionEnvironmentError, LLMError, RunnerBusyError
 from hw_checker.ports import LLMClient
 from hw_checker.ports.llm import TokenUsage
 from tests.fakes.llm import FakeLLMClient
@@ -461,18 +462,18 @@ def test_runner_config_maps_the_sql_server_when_databases_are_on() -> None:
 
 
 def test_remove_round_leftovers_does_nothing_with_databases_off(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     def refuse(runner: RunnerSettings) -> object:
         raise AssertionError("Docker must not be touched with databases off")
 
     monkeypatch.setattr(bootstrap, "build_code_runner", refuse)
 
-    bootstrap.remove_round_leftovers(Settings())
+    bootstrap.remove_round_leftovers(Settings(workspace_dir=tmp_path))
 
 
 def test_remove_round_leftovers_sweeps_only_the_sql_server_when_databases_are_on(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     swept: list[str] = []
 
@@ -486,7 +487,9 @@ def test_remove_round_leftovers_sweeps_only_the_sql_server_when_databases_are_on
             return 0
 
     monkeypatch.setattr(bootstrap, "build_code_runner", lambda runner: Runner())
-    settings = Settings(runner=RunnerSettings(database=DatabaseSettings(enabled=True)))
+    settings = Settings(
+        workspace_dir=tmp_path, runner=RunnerSettings(database=DatabaseSettings(enabled=True))
+    )
 
     bootstrap.remove_round_leftovers(settings)
 
@@ -494,13 +497,15 @@ def test_remove_round_leftovers_sweeps_only_the_sql_server_when_databases_are_on
 
 
 def test_remove_round_leftovers_logs_when_docker_cannot_be_reached(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
     def unreachable(runner: RunnerSettings) -> object:
         raise ExecutionEnvironmentError("no Docker")
 
     monkeypatch.setattr(bootstrap, "build_code_runner", unreachable)
-    settings = Settings(runner=RunnerSettings(database=DatabaseSettings(enabled=True)))
+    settings = Settings(
+        workspace_dir=tmp_path, runner=RunnerSettings(database=DatabaseSettings(enabled=True))
+    )
 
     bootstrap.remove_round_leftovers(settings)
 
@@ -607,3 +612,76 @@ def test_open_checkpointer_uses_a_file_in_the_workspace(tmp_path: Path) -> None:
         assert checkpointer.get_tuple({"configurable": {"thread_id": "none"}}) is None
 
     assert (tmp_path / "workspace" / "checkpoints.sqlite").is_file()
+
+
+def test_round_lock_is_a_file_in_the_workspace_named_after_the_cache_volume(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(workspace_dir=tmp_path, runner=RunnerSettings(nuget_cache_volume="cache-a"))
+    other = Settings(workspace_dir=tmp_path, runner=RunnerSettings(nuget_cache_volume="cache-b"))
+
+    lock, independent = bootstrap.round_lock(settings), bootstrap.round_lock(other)
+
+    assert lock is bootstrap.round_lock(settings)
+    assert lock.acquire() is True
+    assert independent.acquire() is True
+    assert (tmp_path / "runner-cache-a.lock").exists()
+    assert (tmp_path / "runner-cache-b.lock").exists()
+    lock.release()
+    independent.release()
+
+
+def test_build_execution_gives_the_runner_the_workspace_lock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(bootstrap, "_connect_docker", lambda runner: FakeEngine())
+    settings = Settings(workspace_dir=tmp_path)
+    held = HostLock(lock_file_path(tmp_path.resolve(), settings.runner.nuget_cache_volume))
+    held.acquire()
+
+    execution = bootstrap.build_execution(settings)
+
+    with pytest.raises(RunnerBusyError):
+        execution.prepare()
+    held.release()
+
+
+def test_remove_round_leftovers_touches_nothing_while_another_process_holds_the_lock(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    def refuse(runner: RunnerSettings) -> object:
+        raise AssertionError("another round's SQL Server must not be swept")
+
+    monkeypatch.setattr(bootstrap, "build_code_runner", refuse)
+    settings = Settings(
+        workspace_dir=tmp_path, runner=RunnerSettings(database=DatabaseSettings(enabled=True))
+    )
+    elsewhere = HostLock(lock_file_path(tmp_path.resolve(), settings.runner.nuget_cache_volume))
+    elsewhere.acquire()
+
+    bootstrap.remove_round_leftovers(settings)
+
+    assert "Another round or preview on this machine" in caplog.text
+    elsewhere.release()
+
+
+def test_remove_round_leftovers_gives_this_process_lock_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for enabled in (False, True):
+        settings = Settings(
+            workspace_dir=tmp_path,
+            runner=RunnerSettings(database=DatabaseSettings(enabled=enabled)),
+        )
+        lock = bootstrap.round_lock(settings)
+        monkeypatch.setattr(bootstrap, "build_code_runner", lambda runner: FakeSweeper())
+        lock.acquire()
+
+        bootstrap.remove_round_leftovers(settings)
+
+        assert not lock.held
+
+
+class FakeSweeper:
+    def sweep_database_leftovers(self) -> int:
+        return 0

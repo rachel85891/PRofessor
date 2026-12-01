@@ -16,6 +16,7 @@ import threading
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -30,6 +31,7 @@ from hw_checker.adapters.architecture_evidence.local import LocalArchitectureEvi
 from hw_checker.adapters.assignments_yaml import YamlAssignmentSource
 from hw_checker.adapters.assignments_yaml.authoring import YamlAuthoringFiles
 from hw_checker.adapters.docker_runner.engine import EngineError, SdkDockerEngine
+from hw_checker.adapters.docker_runner.host_lock import HostLock, RoundLock, lock_file_path
 from hw_checker.adapters.docker_runner.runner import DockerCodeRunner
 from hw_checker.adapters.docker_runner.runner_config import (
     ContainerLimits,
@@ -201,7 +203,7 @@ def build_execution(settings: Settings) -> ExecutionService:
         ExecutionEnvironmentError: Docker cannot be reached.
     """
     return ExecutionService(
-        build_code_runner(settings.runner),
+        build_code_runner(settings.runner, round_lock(settings)),
         settings.workspace_dir.resolve() / RUNS_FOLDER,
         settings.runner.logs_root,
         build_git_client(settings),
@@ -209,8 +211,25 @@ def build_execution(settings: Settings) -> ExecutionService:
     )
 
 
-def build_code_runner(runner: RunnerSettings) -> DockerCodeRunner:
+def round_lock(settings: Settings) -> HostLock:
+    """The process's lock on the runner's resources: one round at a time on this machine.
+
+    The lock file is in the workspace and is named after the package cache volume, so
+    runners with other resources never wait for each other. One object per file and process,
+    so the round and its cleanup are the same holder.
+    """
+    return _round_lock_for(settings.workspace_dir.resolve(), settings.runner.nuget_cache_volume)
+
+
+@functools.cache
+def _round_lock_for(directory: Path, cache_volume: str) -> HostLock:
+    return HostLock(lock_file_path(directory, cache_volume))
+
+
+def build_code_runner(runner: RunnerSettings, lock: RoundLock | None = None) -> DockerCodeRunner:
     """The Docker code runner, with the shared SQL Server when databases are on.
+
+    With a `lock`, the runner takes it before its first Docker call (see `round_lock`).
 
     Raises:
         ExecutionEnvironmentError: Docker cannot be reached.
@@ -222,23 +241,27 @@ def build_code_runner(runner: RunnerSettings) -> DockerCodeRunner:
         if config.database is not None
         else None
     )
-    return DockerCodeRunner(config, engine, database=database)
+    return DockerCodeRunner(config, engine, database=database, round_lock=lock)
 
 
 def remove_round_leftovers(settings: Settings) -> None:
     """Remove the SQL Server a stopped or crashed round left in Docker, when databases are on.
 
     Only the shared SQL Server is started once per round, so this is the safety net behind
-    the round's own cleanup. It removes the SQL Server's own container and network only, never
-    another process's round. Nothing happens with databases off. Failures are logged, not
-    raised: the next round's start sweeps again.
+    the round's own cleanup. It removes the SQL Server's own container and network only, and
+    only while it can take the runner lock: when another process's round holds it, nothing
+    is touched. It always gives this process's lock back. Nothing else happens with databases
+    off. Failures are logged, not raised: the next round's start sweeps again.
     """
-    if not settings.runner.database.enabled:
-        return
+    lock = round_lock(settings)
     try:
-        build_code_runner(settings.runner).sweep_database_leftovers()
+        if settings.runner.database.enabled:
+            lock.acquire()
+            build_code_runner(settings.runner).sweep_database_leftovers()
     except ExecutionEnvironmentError as error:
         logging.getLogger(__name__).warning("Could not remove the round's leftovers: %s", error)
+    finally:
+        lock.release()
 
 
 def build_authoring_service(settings: Settings, author_llm: LLMClient) -> AuthoringService:

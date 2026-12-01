@@ -30,6 +30,7 @@ from hw_checker.domain.errors import (
     LLMError,
     PublishError,
     RepoUnavailableError,
+    RunnerBusyError,
 )
 from hw_checker.graph import RoundGraph, build_round_graph
 from tests.fakes.code_host import FakeCodeHost
@@ -201,6 +202,21 @@ def test_main_removes_the_rounds_leftovers_even_when_the_round_fails(
 
     assert code != cli.EXIT_OK
     assert len(cleaned) == 1
+
+
+def test_main_fails_with_a_clear_message_when_another_round_holds_the_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = FakeCodeRunner(environment_error=RunnerBusyError("Another round is running"))
+    install(Harness(tmp_path, runner=runner), tmp_path, monkeypatch)
+    monkeypatch.setattr(cli, "remove_round_leftovers", lambda settings: None)
+
+    code = cli.main(["round", "--assignment", "hw01", "--roster", "r.xlsx"])
+
+    captured = capsys.readouterr()
+    assert code == cli.EXIT_FAILED
+    assert captured.err.startswith("Error: Another round is running")
+    assert captured.out == ""
 
 
 def test_main_returns_failed_when_no_repo_could_be_checked(

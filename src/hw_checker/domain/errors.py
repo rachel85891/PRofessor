@@ -29,6 +29,10 @@ class ExecutionEnvironmentError(HwCheckerError):
     """The execution environment (Docker, SQL Server) is unavailable or misbehaving."""
 
 
+class RunnerBusyError(ExecutionEnvironmentError):
+    """Another round or preview on this machine is already using the same runner resources."""
+
+
 class LLMError(HwCheckerError):
     """An LLM call failed, or its output could not be parsed into the expected model."""
 

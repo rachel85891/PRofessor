@@ -52,6 +52,7 @@ from hw_checker.adapters.docker_runner.engine import (
     Resource,
 )
 from hw_checker.adapters.docker_runner.excerpt import excerpt_log
+from hw_checker.adapters.docker_runner.host_lock import RoundLock
 from hw_checker.adapters.docker_runner.host_paths import PathPlan, plan_path_fixes
 from hw_checker.adapters.docker_runner.http_response import HttpResponse, excerpt, parse_response
 from hw_checker.adapters.docker_runner.probe_variables import (
@@ -158,6 +159,11 @@ class DockerCodeRunner:
     (`start_round`, `finish_round`) and each repo's run that uses SQL Server gets an empty
     database of its own, dropped with the repo's containers. A repo that uses none gets none.
     Without a provisioner, no database is touched.
+
+    With a `round_lock`, one process at a time uses the runner's Docker resources: the lock
+    is taken before the first Docker call of a round (`sweep_leftovers`, `check_environment`,
+    `start_round`) and given back by `finish_round`. A process that finds it taken fails
+    with `RunnerBusyError` before touching anything.
     """
 
     def __init__(
@@ -167,12 +173,14 @@ class DockerCodeRunner:
         clock: Clock = time.monotonic,
         sleep: Sleep = time.sleep,
         database: DatabaseProvisioner | None = None,
+        round_lock: RoundLock | None = None,
     ) -> None:
         if database is not None and config.database is None:
             raise ValueError("a database provisioner needs the SQL Server settings")
         self._config = config
         self._engine = engine
         self._database = database
+        self._round_lock = round_lock
         self._clock = clock
         self._sleep = sleep
         # NuGet's file locks protect the shared package cache between processes on one
@@ -203,9 +211,11 @@ class DockerCodeRunner:
         """Check that Docker answers, pull any missing pinned image, and prepare the cache.
 
         Raises:
+            RunnerBusyError: another process holds the runner lock.
             ExecutionEnvironmentError: Docker is not running, an image cannot be pulled, or
                 the package cache volume cannot be created.
         """
+        self._take_round_lock()
         try:
             self._engine.ping()
         except EngineError as error:
@@ -226,22 +236,30 @@ class DockerCodeRunner:
         """Start the round's shared SQL Server when databases are on; else do nothing.
 
         Raises:
+            RunnerBusyError: another process holds the runner lock.
             ExecutionEnvironmentError: the server cannot start (memory, image, timeout).
         """
+        self._take_round_lock()
         if self._database is not None:
             self._database.start()
 
     def finish_round(self) -> None:
-        """Remove the round's SQL Server; never raises."""
-        if self._database is not None:
-            self._database.stop()
+        """Remove the round's SQL Server and give the runner lock back; never raises."""
+        try:
+            if self._database is not None:
+                self._database.stop()
+        finally:
+            if self._round_lock is not None:
+                self._round_lock.release()
 
     def sweep_leftovers(self) -> int:
         """Remove every labelled container, network and volume except the package cache.
 
         Raises:
+            RunnerBusyError: another process holds the runner lock; nothing is removed.
             ExecutionEnvironmentError: Docker cannot be reached.
         """
+        self._take_round_lock()
         return self._sweep(lambda kind: kind != CACHE_KIND)
 
     def sweep_database_leftovers(self) -> int:
@@ -252,6 +270,11 @@ class DockerCodeRunner:
             ExecutionEnvironmentError: Docker cannot be reached.
         """
         return self._sweep(lambda kind: kind in (SERVER_KIND, NETWORK_KIND))
+
+    def _take_round_lock(self) -> None:
+        """Take the runner lock before touching Docker; nothing happens when already held."""
+        if self._round_lock is not None:
+            self._round_lock.acquire()
 
     def _sweep(self, wanted: Callable[[str | None], bool]) -> int:
         """Remove the labelled resources whose `kind` label `wanted` accepts."""
