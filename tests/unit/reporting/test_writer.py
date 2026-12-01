@@ -28,7 +28,7 @@ from hw_checker.reporting.wording import (
     describe_held_back,
 )
 from hw_checker.reporting.writer import (
-    COUNTS_COLUMNS,
+    LEGACY_COUNTS_COLUMNS,
     TEMPLATES_DIR,
     MarkdownReportWriter,
     code_fence,
@@ -275,7 +275,7 @@ def test_counts_file_has_a_bom_and_the_columns_in_roster_order(tmp_path: Path) -
     raw = files.counts_file.read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf")
     rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
-    assert tuple(rows[0]) == COUNTS_COLUMNS
+    assert tuple(rows[0]) == LEGACY_COUNTS_COLUMNS
     assert "grade" not in rows[0] and "score" not in rows[0]
     assert rows[1:] == [
         [

@@ -12,6 +12,8 @@ from hw_checker.domain import (
     DatabaseUseStatus,
     FailureKind,
     NotEvaluatedReason,
+    RosterCounts,
+    RosterStatus,
     SchemaState,
     Severity,
     schema_state,
@@ -227,3 +229,23 @@ def describe_database_counts(counts: DatabaseCounts) -> str:
         f"{counts.not_attempted} not attempted; {counts.not_rewritten} places could not be "
         "given the connection"
     )
+
+
+ROSTER_STATUS_TEXT: dict[RosterStatus, str] = {
+    RosterStatus.CHECKED: "Checked",
+    RosterStatus.NOT_STARTED: "Task not started",
+    RosterStatus.NOT_IN_RUN: "Not in this run",
+    RosterStatus.ERROR: "Error",
+}
+"""The round report's words for each repo's round status."""
+
+ROSTER_COUNTS_LINE = (
+    "{checked} checked, {not_started} not started, {not_in_run} not in this run, {errors} errors"
+)
+"""The round report's line with the roster's counts."""
+
+
+def describe_roster_counts(counts: RosterCounts) -> str:
+    """The round's line on the roster: how many repos were checked, not started, left out of
+    the run, or failed."""
+    return ROSTER_COUNTS_LINE.format(**counts.model_dump())
