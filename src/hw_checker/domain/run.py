@@ -17,6 +17,7 @@ from hw_checker.domain.findings import Finding, JudgedFinding
 from hw_checker.domain.fixes import FixOutcome, LlmUsage
 from hw_checker.domain.publishing import PublishRecord, UnknownCondition
 from hw_checker.domain.roster import RepoTarget
+from hw_checker.domain.roster_status import RosterCounts, RosterEntry, RosterStatus
 from hw_checker.domain.vcs import CheckedCommit
 
 RUN_ID_SUFFIX_LENGTH = 6
@@ -235,14 +236,31 @@ class RepoSummary(DomainModel):
     database_use: DatabaseUse | None = None
     """What the runner did about the repo's database, for the round's counts; None when the
     run never got that far (or the result is older than the field)."""
+    task_started: bool = True
+    """False when the round's assignment does not apply to the repo (its `applies_when` is
+    false or its `skip_when` is true): the student has not started the task. Results older
+    than the field count as started."""
+
+    @property
+    def roster_status(self) -> RosterStatus:
+        """What the round did about this repo: checked, task not started, or an error."""
+        if self.status is RepoRunStatus.FAILED:
+            return RosterStatus.ERROR
+        return RosterStatus.CHECKED if self.task_started else RosterStatus.NOT_STARTED
 
     @classmethod
-    def from_repo_run(cls, repo_run: RepoRunResult, report_path: Path | None = None) -> Self:
+    def from_repo_run(
+        cls,
+        repo_run: RepoRunResult,
+        report_path: Path | None = None,
+        assignment_id: str | None = None,
+    ) -> Self:
         """Count the repo's findings (before judging) by severity, and its skipped checks.
 
         An assignment that does not apply to the repo, or whose condition is unknown, is
         not counted as skipped checks: the repo report lists it under "Assignments", and an
-        unknown condition is in `unknown_conditions`."""
+        unknown condition is in `unknown_conditions`. `assignment_id` is the round's
+        assignment: the task counts as not started when it does not apply to the repo."""
         findings = [
             finding for result in repo_run.assignment_results for finding in result.findings
         ]
@@ -267,6 +285,7 @@ class RepoSummary(DomainModel):
             ),
             errors=repo_run.errors,
             report_path=report_path,
+            task_started=not _task_not_started(repo_run, assignment_id),
             checked_commit=repo_run.checked_commit,
             database_use=repo_run.execution.database_use if repo_run.execution else None,
             unknown_conditions=tuple(
@@ -280,6 +299,25 @@ class RepoSummary(DomainModel):
                 and entry.reason is NotEvaluatedReason.ASSIGNMENT_CONDITION_UNKNOWN
             ),
         )
+
+
+def _task_not_started(repo_run: RepoRunResult, assignment_id: str | None) -> bool:
+    """Whether the round's assignment does not apply to the repo."""
+    return any(
+        result.assignment_id == assignment_id
+        and (entry := result.not_checked) is not None
+        and entry.reason is NotEvaluatedReason.ASSIGNMENT_NOT_APPLICABLE
+        for result in repo_run.assignment_results
+    )
+
+
+class RosterReportRow(DomainModel):
+    """One roster repo in the round's files: the roster entry, its summary line when the run
+    has one, and what the round did about it."""
+
+    entry: RosterEntry
+    line: RepoSummary | None
+    status: RosterStatus
 
 
 class RunSummary(DomainModel):
@@ -300,6 +338,34 @@ class RunSummary(DomainModel):
     llm_output_tokens: int = Field(default=0, ge=0)
     proposals: int = Field(default=0, ge=0)
     """Repos with a review proposal from the fixer."""
+    roster: tuple[RosterEntry, ...] = ()
+    """Every repo of the roster, in roster order, each marked in or out of this run; empty
+    in a summary older than the field (its files then list the run's repos only)."""
+
+    @property
+    def roster_rows(self) -> tuple[RosterReportRow, ...]:
+        """One row per roster repo, in roster order, with what the round did about it. A
+        repo in the run without a summary line has no saved result: an error."""
+        lines = {line.repo_id: line for line in self.repos}
+        return tuple(
+            RosterReportRow(
+                entry=entry,
+                line=lines.get(entry.repo.repo_id),
+                status=self._roster_status(entry, lines.get(entry.repo.repo_id)),
+            )
+            for entry in self.roster
+        )
+
+    @property
+    def roster_counts(self) -> RosterCounts:
+        """How many roster repos were checked, not started, not in the run, or errors."""
+        return RosterCounts.from_statuses(row.status for row in self.roster_rows)
+
+    @staticmethod
+    def _roster_status(entry: RosterEntry, line: RepoSummary | None) -> RosterStatus:
+        if not entry.in_run:
+            return RosterStatus.NOT_IN_RUN
+        return RosterStatus.ERROR if line is None else line.roster_status
 
     @property
     def database_counts(self) -> DatabaseCounts:
@@ -312,11 +378,14 @@ class RunSummary(DomainModel):
         run: Run,
         repo_order: Sequence[str] = (),
         report_paths: Mapping[str, Path] | None = None,
+        roster: Sequence[RosterEntry] = (),
     ) -> Self:
         """Summarize `run` and every repo run it holds.
 
         Repos are listed in `repo_order` (the roster's order); repos missing from it follow
-        in the order they were saved. `report_paths` maps a repo id to its report.
+        in the order they were saved. `report_paths` maps a repo id to its report. `roster`
+        is the whole roster, each repo marked in or out of the run; a repo out of it gets
+        no line here, as it has no run record.
         """
         position = {repo_id: index for index, repo_id in enumerate(repo_order)}
         repo_runs = sorted(
@@ -330,9 +399,12 @@ class RunSummary(DomainModel):
             status=run.status,
             started_at=run.started_at,
             repos=tuple(
-                RepoSummary.from_repo_run(repo_run, paths.get(repo_run.repo.repo_id))
+                RepoSummary.from_repo_run(
+                    repo_run, paths.get(repo_run.repo.repo_id), run.assignment_id
+                )
                 for repo_run in repo_runs
             ),
+            roster=tuple(roster),
         )
 
     def with_fixer(self, usages: Sequence[LlmUsage], outcomes: Sequence[FixOutcome]) -> Self:

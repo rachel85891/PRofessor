@@ -25,9 +25,11 @@ from hw_checker.services.repo_fetch import RepoFetchService
 from hw_checker.services.reports import ReportService
 from hw_checker.services.roster import RosterService
 from hw_checker.services.run_record import RunRecordService
+from hw_checker.services.status import StatusService
 from tests.fakes.clock import FakeClock
 from tests.fakes.code_host import FakeCodeHost
 from tests.fakes.git import FakeGitClient
+from tests.fakes.reporting import FakeStatusWriter
 from tests.fakes.roster import FakeRosterReader
 from tests.integration.docker_runner.conftest import FIXTURE
 
@@ -62,6 +64,7 @@ def test_round_graph_checks_the_sample_solution_end_to_end(
         checks=DeterministicCheckService(DeterministicRequirementChecker(registry)),
         run_records=RunRecordService(storage.runs, FakeClock()),
         reports=ReportService(writer),
+        status=StatusService(storage.runs, storage.proposals, FakeStatusWriter(), FakeClock()),
         publishing=PublishService(
             storage.proposals, FakeCodeHost(), git, writer, FakeClock(), True
         ),

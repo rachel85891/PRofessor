@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from pathlib import Path
 
+from hw_checker.domain import StatusReport
 from hw_checker.domain.errors import StorageError
 from hw_checker.ports.reporting import RepoReport, RoundReport, RoundReportFiles
 
@@ -44,3 +45,16 @@ class FakeReportWriter:
     def write_diff(self, run_id: str, repo_id: str, diff: str) -> Path:
         self.diffs[(run_id, repo_id)] = diff
         return FAKE_REPORTS_DIR / run_id / f"{repo_id}.diff"
+
+
+class FakeStatusWriter:
+    """Keeps every status report it is given; `fails` makes the write fail."""
+
+    def __init__(self, fails: bool = False) -> None:
+        self.fails = fails
+        self.reports: list[StatusReport] = []
+
+    def write(self, report: StatusReport) -> None:
+        if self.fails:
+            raise StorageError("Cannot write the status workbook: the file is open")
+        self.reports.append(report)

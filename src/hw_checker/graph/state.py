@@ -15,6 +15,7 @@ from hw_checker.domain import (
     LlmUsage,
     PublishRecord,
     RepoTarget,
+    RosterEntry,
     RosterWarning,
     RunSummary,
 )
@@ -126,6 +127,8 @@ class RoundState(RoundInput):
     roster_warnings: NotRequired[list[RosterWarning]]
     partners: NotRequired[dict[str, str]]
     """The partner's name, by repo id, for repos that belong to a pair."""
+    roster_entries: NotRequired[list[RosterEntry]]
+    """Every repo of the roster in roster order, each marked in or out of this run."""
     recorded_repos: Annotated[list[str], operator.add]
     round_errors: Annotated[list[str], operator.add]
     report_paths: Annotated[dict[str, str], merge]

@@ -11,6 +11,7 @@ from hw_checker.services.repo_fetch import RepoFetchService
 from hw_checker.services.reports import ReportService
 from hw_checker.services.roster import RosterService
 from hw_checker.services.run_record import RunRecordService
+from hw_checker.services.status import StatusService
 
 
 @dataclass(frozen=True)
@@ -25,5 +26,6 @@ class GraphServices:
     run_records: RunRecordService
     reports: ReportService
     publishing: PublishService
+    status: StatusService
     fixing: FixService | None = None
     """The fixer; None when `fixer.enabled` is off, and then no repo is fixed."""

@@ -7,6 +7,9 @@
 - Status: {{ summary.status.value }}
 - Proposals waiting for review: {{ summary.proposals }}
 - LLM: {{ summary.llm_calls }} calls, {{ summary.llm_input_tokens }} input and {{ summary.llm_output_tokens }} output tokens
+{% if roster_line %}
+- Roster: {{ roster_line }}
+{% endif %}
 {% if database %}
 - Databases: {{ database }}
 {% endif %}
@@ -22,10 +25,15 @@ Whether an assignment applies to these repos could not be decided, so none of it
 
 {% endif %}
 {% if rows %}
+{% if roster_line %}
+| Student | Repo | Round status | Status | Critical | Major | Minor | Not evaluated | Report |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% else %}
 | Student | Repo | Status | Critical | Major | Minor | Not evaluated | Report |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+{% endif %}
 {% for row in rows %}
-| {{ row.repo.student.name | cell }} | [{{ row.repo.owner | cell }}/{{ row.repo.name | cell }}]({{ row.repo.url }}) | {{ row.status }} | {% if row.line %}{{ row.line.critical }} | {{ row.line.major }} | {{ row.line.minor }} | {{ row.line.not_evaluated }}{% else %}- | - | - | -{% endif %} | {% if row.report_name %}[report]({{ row.report_name }}){% else %}not written{% endif %} |
+| {{ row.repo.student.name | cell }} | [{{ row.repo.owner | cell }}/{{ row.repo.name | cell }}]({{ row.repo.url }}) | {% if roster_line %}{{ row.round_status_text }} | {% endif %}{{ row.status or "-" }} | {% if row.has_counts %}{{ row.line.critical }} | {{ row.line.major }} | {{ row.line.minor }} | {{ row.line.not_evaluated }}{% else %}- | - | - | -{% endif %} | {% if row.report_name %}[report]({{ row.report_name }}){% elif not row.has_report %}-{% else %}not written{% endif %} |
 {% endfor %}
 {% else %}
 No repos were checked.

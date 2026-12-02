@@ -19,6 +19,7 @@ from hw_checker.domain import (
     RepoRunStatus,
     RepoSummary,
     ReviewPrompt,
+    RosterEntry,
     RosterWarning,
     RosterWarningKind,
     RunStatus,
@@ -36,6 +37,7 @@ from hw_checker.graph import RoundGraph, build_round_graph
 from tests.fakes.code_host import FakeCodeHost
 from tests.fakes.execution import FakeCodeRunner
 from tests.fakes.llm import FakeLLMClient
+from tests.unit.domain import builders
 from tests.unit.graph.harness import CATALOG, REPO_IDS, Harness, url
 
 
@@ -548,3 +550,21 @@ def test_the_gate_lists_first_the_repos_whose_path_is_unknown() -> None:
         "  dana__api: hw03 (applies_when x could not be evaluated)\n"
         "Round run-1: 1 repos waiting for approval\n"
     )
+
+
+def test_print_summary_shows_the_roster_counts_when_the_summary_has_the_roster() -> None:
+    entries = tuple(
+        RosterEntry(
+            repo=builders.repo_target(repo_id=f"s{index}__api", name=f"api{index}"),
+            in_run=index == 0,
+        )
+        for index in range(3)
+    )
+    summary = RunSummary(
+        run_id="r", assignment_id="hw01", status=RunStatus.COMPLETED, roster=entries
+    )
+    out = io.StringIO()
+
+    cli.print_summary(summary, [], [], out)
+
+    assert "Roster: 0 checked, 0 not started, 2 not in this run, 1 errors" in out.getvalue()

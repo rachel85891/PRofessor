@@ -94,7 +94,10 @@ def test_every_repo_is_saved_and_the_run_is_finished(tmp_path: Path) -> None:
     assert [v.assignment_id for v in stored.assignment_versions] == ["_general", "hw01"]
     assert output["run_id"] == "run-1"
     reports = FAKE_REPORTS_DIR / "run-1"
-    assert output["summary"] == RunSummary.from_run(
+    summary = output["summary"]
+    assert [entry.repo.repo_id for entry in summary.roster] == list(REPO_IDS)
+    assert all(entry.in_run for entry in summary.roster)
+    assert summary.model_copy(update={"roster": ()}) == RunSummary.from_run(
         stored, REPO_IDS, {repo_id: reports / f"{repo_id}.md" for repo_id in REPO_IDS}
     ).model_copy(update={"reports_dir": reports, "round_report": reports / "round.md"})
     assert output["round_errors"] == []

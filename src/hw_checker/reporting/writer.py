@@ -22,6 +22,7 @@ from hw_checker.domain import (
     RepoRunResult,
     RepoSummary,
     RepoTarget,
+    RosterStatus,
     schema_blocks_probes,
 )
 from hw_checker.domain.errors import StorageError
@@ -30,6 +31,7 @@ from hw_checker.ports.reporting import RepoReport, RoundReport, RoundReportFiles
 from hw_checker.reporting.wording import (
     FAILURE_KINDS,
     NOT_EVALUATED_REASONS,
+    ROSTER_STATUS_TEXT,
     SCHEMA_UNAVAILABLE,
     SEVERITY_ORDER,
     database_note,
@@ -37,6 +39,7 @@ from hw_checker.reporting.wording import (
     describe_database_cause,
     describe_database_counts,
     describe_held_back,
+    describe_roster_counts,
 )
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -56,10 +59,17 @@ COUNTS_COLUMNS = (
     "minor",
     "not_evaluated",
     "report",
+    "round_status",
 )
+LEGACY_COUNTS_COLUMNS = COUNTS_COLUMNS[:-1]
+"""The counts file's columns of a round whose summary has no roster data: no `round_status`."""
 CSV_ENCODING = "utf-8-sig"
 """UTF-8 with a BOM, so Excel shows Hebrew names."""
 _BACKTICKS = re.compile(r"`+")
+
+
+_WITHOUT_COUNTS = frozenset({RosterStatus.NOT_STARTED, RosterStatus.NOT_IN_RUN})
+"""A repo whose task was not started, or that was not in the run, has no counts to show."""
 
 
 @dataclass(frozen=True)
@@ -96,10 +106,31 @@ class _RoundRow:
     repo: RepoTarget
     partner: str | None
     line: RepoSummary | None
+    round_status: RosterStatus | None = None
+    """None in a round whose summary has no roster data (no round status is shown)."""
 
     @property
     def status(self) -> str:
+        if self.round_status is RosterStatus.NOT_IN_RUN:
+            return ""
         return NOT_SAVED if self.line is None else self.line.status.value
+
+    @property
+    def round_status_text(self) -> str:
+        return "" if self.round_status is None else ROSTER_STATUS_TEXT[self.round_status]
+
+    @property
+    def round_status_value(self) -> str:
+        return "" if self.round_status is None else self.round_status.value
+
+    @property
+    def has_counts(self) -> bool:
+        """Whether the row shows finding counts: a repo that was checked, or failed."""
+        return self.line is not None and self.round_status not in _WITHOUT_COUNTS
+
+    @property
+    def has_report(self) -> bool:
+        return self.round_status is not RosterStatus.NOT_IN_RUN
 
     @property
     def report_name(self) -> str:
@@ -158,11 +189,7 @@ class MarkdownReportWriter:
             StorageError: the files cannot be written.
         """
         summary = report.summary
-        lines = {line.repo_id: line for line in summary.repos}
-        rows = [
-            _RoundRow(repo, report.partners.get(repo.repo_id), lines.get(repo.repo_id))
-            for repo in report.repos
-        ]
+        rows = _round_rows(report)
         text = self._templates.get_template("round_report.md.j2").render(
             summary=summary,
             started=(
@@ -171,6 +198,7 @@ class MarkdownReportWriter:
                 else "unknown"
             ),
             rows=rows,
+            roster_line=describe_roster_counts(summary.roster_counts) if summary.roster else "",
             database=describe_database_counts(summary.database_counts),
             roster_warnings=report.roster_warnings,
             publications=[row for row in rows if row.line and row.line.publication],
@@ -182,7 +210,7 @@ class MarkdownReportWriter:
         round_report = reports_dir / ROUND_REPORT
         counts_file = reports_dir / COUNTS_FILE
         _write(round_report, _markdown(text))
-        _write(counts_file, _counts_csv(rows).encode(CSV_ENCODING))
+        _write(counts_file, _counts_csv(rows, bool(summary.roster)).encode(CSV_ENCODING))
         return RoundReportFiles(
             reports_dir=reports_dir, round_report=round_report, counts_file=counts_file
         )
@@ -292,27 +320,41 @@ def _reason(entry: NotEvaluated, not_checked: set[str], use: DatabaseUse | None)
     return sentence
 
 
-def _counts_csv(rows: list[_RoundRow]) -> str:
+def _round_rows(report: RoundReport) -> list[_RoundRow]:
+    """The round's rows: the whole roster when the summary has it, else the run's repos."""
+    summary = report.summary
+    if summary.roster:
+        return [
+            _RoundRow(row.entry.repo, row.entry.partner, row.line, row.status)
+            for row in summary.roster_rows
+        ]
+    lines = {line.repo_id: line for line in summary.repos}
+    return [
+        _RoundRow(repo, report.partners.get(repo.repo_id), lines.get(repo.repo_id))
+        for repo in report.repos
+    ]
+
+
+def _counts_csv(rows: list[_RoundRow], with_round_status: bool) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(COUNTS_COLUMNS)
+    writer.writerow(COUNTS_COLUMNS if with_round_status else LEGACY_COUNTS_COLUMNS)
     for row in rows:
         line = row.line
         counts = (
-            ["", "", "", ""]
-            if line is None
-            else [line.critical, line.major, line.minor, line.not_evaluated]
+            [line.critical, line.major, line.minor, line.not_evaluated]
+            if line is not None and row.has_counts
+            else ["", "", "", ""]
         )
-        writer.writerow(
-            [
-                row.repo.student.name,
-                row.partner or "",
-                row.repo.url,
-                row.status,
-                *counts,
-                row.report_name,
-            ]
-        )
+        cells = [
+            row.repo.student.name,
+            row.partner or "",
+            row.repo.url,
+            row.status,
+            *counts,
+            row.report_name,
+        ]
+        writer.writerow([*cells, row.round_status_value] if with_round_status else cells)
     return buffer.getvalue()
 
 

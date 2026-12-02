@@ -10,6 +10,7 @@ from hw_checker.domain import (
     GitHubRepo,
     Pair,
     RepoTarget,
+    RosterEntry,
     RosterResult,
     RosterRow,
     RosterWarning,
@@ -119,6 +120,23 @@ class RosterService:
             if others:
                 partners[repo.repo_id] = " and ".join(others)
         return partners
+
+    @classmethod
+    def entries(
+        cls, roster: RosterResult, selected: tuple[RepoTarget, ...]
+    ) -> tuple[RosterEntry, ...]:
+        """Return every repo of the roster, in roster order, with its partner's name and
+        whether it is among the `selected` repos of the run. Nothing is read or fetched."""
+        partners = cls.partner_names(roster)
+        chosen = {repo.repo_id for repo in selected}
+        return tuple(
+            RosterEntry(
+                repo=repo,
+                partner=partners.get(repo.repo_id),
+                in_run=repo.repo_id in chosen,
+            )
+            for repo in roster.repos
+        )
 
 
 def _parse_rows(rows: tuple[RosterRow, ...], warnings: list[RosterWarning]) -> list[_Entry]:

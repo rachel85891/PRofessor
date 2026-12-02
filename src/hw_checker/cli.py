@@ -50,7 +50,7 @@ from hw_checker.domain.authoring import (
 from hw_checker.domain.errors import HwCheckerError, LLMError
 from hw_checker.graph import AUTHORING_RUN, AuthoringInput, RoundGraph, RoundInput
 from hw_checker.ports import LLMClient
-from hw_checker.reporting.wording import describe_checked_commit
+from hw_checker.reporting.wording import describe_checked_commit, describe_roster_counts
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -413,6 +413,8 @@ def print_summary(
             print(f"  {'':<{width}}    error: {error}", file=out)
     if not summary.repos:
         print("  No repos were checked.", file=out)
+    if summary.roster:
+        print(f"Roster: {describe_roster_counts(summary.roster_counts)}", file=out)
     if roster_warnings:
         print(f"Roster warnings ({len(roster_warnings)}):", file=out)
         for warning in roster_warnings:

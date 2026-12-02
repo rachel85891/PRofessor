@@ -156,7 +156,9 @@ from hw_checker.domain.roster import (
     Student,
     parse_github_url,
 )
+from hw_checker.domain.roster_status import RosterCounts, RosterEntry, RosterStatus
 from hw_checker.domain.run import (
+    CONDITION_REASONS,
     AssignmentResult,
     AssignmentVersion,
     FindingBrief,
@@ -166,10 +168,19 @@ from hw_checker.domain.run import (
     RepoRunResult,
     RepoRunStatus,
     RepoSummary,
+    RosterReportRow,
     Run,
     RunStatus,
     RunSummary,
     new_run_id,
+)
+from hw_checker.domain.status import (
+    AssignmentCell,
+    AssignmentStatus,
+    NotStartedItem,
+    StatusAssignment,
+    StatusReport,
+    StatusRow,
 )
 from hw_checker.domain.vcs import (
     BranchHead,
@@ -182,14 +193,17 @@ from hw_checker.domain.vcs import (
 )
 
 __all__ = [
+    "CONDITION_REASONS",
     "SCHEMA_DETAIL_PREFIX",
     "ApprovedNote",
     "ArchitectureEvidence",
     "ArchitectureSignal",
     "ArchitectureSignalKind",
     "Assignment",
+    "AssignmentCell",
     "AssignmentCondition",
     "AssignmentResult",
+    "AssignmentStatus",
     "AssignmentVersion",
     "BodyAdaptation",
     "BodyFieldNote",
@@ -255,6 +269,7 @@ __all__ = [
     "NotEvaluated",
     "NotEvaluatedOutcome",
     "NotEvaluatedReason",
+    "NotStartedItem",
     "NoteSection",
     "Origin",
     "OriginSource",
@@ -296,8 +311,12 @@ __all__ = [
     "ReviewRuleSet",
     "ReviewViolation",
     "ReviewedFiles",
+    "RosterCounts",
+    "RosterEntry",
+    "RosterReportRow",
     "RosterResult",
     "RosterRow",
+    "RosterStatus",
     "RosterWarning",
     "RosterWarningKind",
     "RouteResolution",
@@ -313,6 +332,9 @@ __all__ = [
     "SelfReview",
     "ServiceLifetime",
     "Severity",
+    "StatusAssignment",
+    "StatusReport",
+    "StatusRow",
     "StepStatus",
     "Student",
     "TaskEnd",

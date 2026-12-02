@@ -25,6 +25,7 @@ from hw_checker.config.settings import (
     LlmSettings,
     RunnerSettings,
     Settings,
+    StatusSettings,
     StorageSettings,
 )
 from hw_checker.domain import (
@@ -200,6 +201,18 @@ def test_the_fixer_cache_lives_in_the_workspace_only_when_the_fixer_is_on(tmp_pa
     assert bootstrap.fixer_cache(off) is None
     assert bootstrap.fixer_cache(on) is not None
     assert (tmp_path / "fixer_cache.sqlite").is_file()
+
+
+def test_the_status_workbook_defaults_to_the_workspace_and_can_be_moved(tmp_path: Path) -> None:
+    default = bootstrap.status_workbook_path(Settings(workspace_dir=tmp_path))
+    moved = bootstrap.status_workbook_path(
+        Settings(
+            workspace_dir=tmp_path, status=StatusSettings(workbook=tmp_path / "elsewhere.xlsx")
+        )
+    )
+
+    assert default == tmp_path.resolve() / "status" / "hw-status.xlsx"
+    assert moved == tmp_path / "elsewhere.xlsx"
 
 
 class CountingClient:
