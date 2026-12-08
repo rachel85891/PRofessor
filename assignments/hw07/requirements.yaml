@@ -1,0 +1,265 @@
+# Approved on 2026-12-07 through the authoring graph (design §8.3); origins kept.
+id: hw07
+order: 7
+title: DTOs between the layers
+taught_techniques:
+- controllers
+- http endpoints
+- layer projects
+- dependency injection
+- Entity Framework
+- DbContext and DbSet
+- async/await
+- LINQ queries
+- DTOs
+- AutoMapper
+lenient_notes:
+- A DTO may be a record or a class
+- Separate request and response DTOs, or one DTO per entity, are both fine, as long as a DTO that carries
+  a Password is not also returned to the client
+- A login or sign-up request DTO may contain a Password
+- 'Validation attributes are recommended: a student without them gets a comment, not a failure'
+- 'Whether a service returns an entity or a DTO is not judged: the mapping is done in the controller, and either way is accepted'
+- Do not judge whether a DTO is minimal, or whether it converts to JSON or XML
+- Names of identifiers are still not judged, except the Dto ending of the DTO types
+requirements:
+- id: hw07-dto-validation
+  kind: structure
+  title: The DTOs have validation attributes (Required, Range, StringLength, EmailAddress, RegularExpression
+    and so on)
+  description: 'Recommended, not required: a student without them gets a comment, not a failure.'
+  severity: minor
+  allowed_alternatives:
+  - A DTO may be a record or a class
+  check: code_patterns
+  params:
+    patterns:
+    - \[(?:property:\s*)?(?:Required|Range|RegularExpression|StringLength|EmailAddress|MaxLength|MinLength|Phone|Url|Compare)\b
+    where: code
+    must: present
+    roles:
+      entities:
+        name: entit|enit|model|dto|domain
+    in:
+    - entities
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The DTOs have validation attributes (for example Required, Range, StringLength, EmailAddress,
+      RegularExpression)
+    item: requirements.clean_code.1
+  status: approved
+- id: hw07-dto-no-methods
+  kind: structure
+  title: 'A DTO holds only data: it declares no method with a body'
+  description: No public or internal method with a body in the entities/DTO project. A DTO may be a record
+    or a class.
+  severity: major
+  allowed_alternatives:
+  - A DTO may be a record or a class
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\b(?:public|internal)\s+(?:static\s+)?(?:async\s+)?[\w<>\[\],\?]+\s+\w+\s*\([^)]*\)\s*(?:=>|\{)
+    where: code
+    must: absent
+    roles:
+      entities:
+        name: entit|enit|model|dto|domain
+    in:
+    - entities
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'A DTO holds only data: it declares no method with a body'
+    item: requirements.clean_code.2
+  status: approved
+- id: hw07-response-dto-no-secrets
+  kind: structure
+  title: A response DTO does not contain a Password, a hash or a salt
+  description: A response DTO is one whose name has Response, Respon, Res or Output, even misspelled.
+  severity: major
+  allowed_alternatives:
+  - Separate request and response DTOs, or one DTO per entity, are both fine, as long as a DTO that carries
+    a Password is not also returned to the client
+  - A DTO may be a record or a class
+  - A login or sign-up request DTO may contain a Password
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)(?:record|class)\s+\w*(?:Respon|Output)\w*\s*[\(\{][^;]*?\b(?:Password|PasswordHash|Hash|Salt)\w*
+    where: code
+    must: absent
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: A response DTO (a name with Response, Respon, Res or Output, even misspelled) does not contain
+      a Password, a hash or a salt
+    item: requirements.clean_code.3
+  status: approved
+- id: hw07-secret-dto-is-request
+  kind: structure
+  title: A DTO that carries a Password, a hash or a salt is a request DTO, not a type also returned to
+    the client
+  description: A request DTO is named like a request, login or sign-up. A comment only, never a failure.
+  severity: minor
+  allowed_alternatives:
+  - A login or sign-up request DTO may contain a Password
+  - Separate request and response DTOs, or one DTO per entity, are both fine, as long as a DTO that carries
+    a Password is not also returned to the client
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\b(?:record|class)\s+(?!\w*(?:Req|Login|LogIn|SignIn|SignUp|Register|Auth|Credential|Create|Add|Post)\w*\b)\w+\s*[\(\{][^;{}]*?\b(?:Password|PasswordHash|Hash|Salt)\b
+    where: code
+    must: absent
+    roles:
+      entities:
+        name: entit|enit|model|dto|domain
+    in:
+    - entities
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: A DTO that carries a Password, a hash or a salt is a request DTO (named like a request, login
+      or sign-up), not a type that is also returned to the client. A comment only, never a failure
+    item: requirements.clean_code.4
+  status: approved
+- id: hw07-controller-no-entity
+  kind: structure
+  title: 'A controller action does not take or return an entity: it uses DTOs (types ending in Dto), except
+    simple types'
+  description: 'Two patterns: an action parameter and an action return type that are neither a simple
+    type nor a type ending in Dto.'
+  severity: critical
+  allowed_alternatives:
+  - Simple types (int, string, bool and so on) may be taken or returned
+  - A DTO may be a record or a class
+  - Separate request and response DTOs, or one DTO per entity, are both fine
+  check: code_patterns
+  params:
+    patterns:
+    - \[From(?:Body|Query|Route)\]\s*(?!(?:string|int|long|bool|decimal|double|Guid|DateTime|DateOnly)\b)(?!\w*(?:Dto|DTO))[A-Z]\w*
+    - (?:ActionResult|Task)<\s*(?:(?:IEnumerable|List|ICollection)<\s*)?(?!(?:IEnumerable|List|ICollection|IList|ActionResult|IActionResult|string|int|long|bool|decimal|double|Guid|DateTime|DateOnly|object)\b)(?!\w*(?:Dto|DTO))[A-Z]\w*
+    where: code
+    must: absent
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+    in:
+    - api
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'A controller action does not take or return an entity: it uses DTOs (types ending in Dto),
+      except simple types'
+    item: requirements.architecture.1
+  status: approved
+- id: hw07-dto-per-entity
+  kind: code
+  title: Each entity has its own DTO type, in a DTO project or folder
+  description: For all the entities (users, products, orders, categories, order items and so on).
+  severity: major
+  allowed_alternatives:
+  - A DTO may be a record or a class
+  - Separate request and response DTOs, or one DTO per entity, are both fine, as long as a DTO that carries
+    a Password is not also returned to the client
+  feedback: notes_only
+  reviewer_guidance: 'List the entities (the types of the DbSet properties) and the DTO types, which should
+    be in a DTO project or a folder such as DTO, DTOs or Dtos. A finding: an entity with no DTO type of
+    its own, or DTOs scattered outside a DTO project or folder. Not a finding: separate request and response
+    DTOs for an entity, or one DTO for it.'
+  lenient_notes:
+  - Do not judge the names of the DTOs
+  - Do not judge whether the DTO is minimal
+  concerns:
+    files:
+    - '**/*Dto*.cs'
+    - '**/*DTO*.cs'
+    - '**/Dtos/**/*.cs'
+    - '**/DTOs/**/*.cs'
+    - '**/*Context*.cs'
+    roles:
+    - entities
+  origin:
+    source: intake
+    quote: Each entity has its own DTO type, in a DTO project or folder
+    item: requirements.architecture.2
+  status: approved
+- id: hw07-automapper-package
+  kind: structure
+  title: 'AutoMapper is used for the mapping: the package is referenced'
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - AutoMapper
+    where: both
+    must: present
+    suffixes:
+    - .csproj
+    exclude_paths:
+    - '**/bin/**'
+    - '**/obj/**'
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'AutoMapper is used for the mapping: the package is referenced'
+    item: requirements.architecture.3
+  status: approved
+- id: hw07-create-map
+  kind: custom
+  title: A mapping Profile with CreateMap exists
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \bCreateMap\s*<
+    where: code
+    must: present
+  depends_on:
+  - hw07-automapper-package
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: A mapping Profile with CreateMap exists, and AddAutoMapper registers it
+    item: requirements.architecture.4
+  status: approved
+- id: hw07-add-automapper
+  kind: custom
+  title: AddAutoMapper registers the mapping Profile
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \bAddAutoMapper\s*\(
+    where: code
+    must: present
+  depends_on:
+  - hw07-automapper-package
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: A mapping Profile with CreateMap exists, and AddAutoMapper registers it
+    item: requirements.architecture.4
+  status: approved
+- id: hw07-imapper-injected
+  kind: custom
+  title: The mapper (IMapper) is injected where the mapping is done
+  description: A constructor parameter (normal or primary) of type IMapper.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \bIMapper\s+\w+\s*[,)=]
+    where: code
+    must: present
+  depends_on:
+  - hw07-automapper-package
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The mapper (IMapper) is injected where the mapping is done
+    item: requirements.architecture.5
+  status: approved

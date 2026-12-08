@@ -51,6 +51,7 @@ ITEMS_PER_FOLDER = {
     "hw04": 0,
     "hw05": 12,
     "hw06": 6,
+    "hw07": 6,
 }
 """The rules and examples of each folder. An assignment after the last one listed is not
 counted, so adding one never breaks this test; add its entry when it is committed."""
