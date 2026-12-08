@@ -1,0 +1,148 @@
+# yaml-language-server: $schema=../../course/schemas/review_rules.schema.json
+# Approved on 2026-12-07 through the authoring graph (design §8.3); origins kept.
+rules:
+- id: hw07-dto-use-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When a controller action takes or returns an entity, or an entity has no DTO of its own, add a
+    note above that action (above the entity class if it has no DTO), in the wording of this rule's example;
+    never create a DTO, change a signature or write the mapping.
+  files:
+  - .cs
+  when_found:
+  - hw07-controller-no-entity
+  - hw07-dto-per-entity
+  origin:
+    source: intake
+    quote: 'A controller action does not take or return an entity: it uses DTOs (types ending in Dto),
+      except simple types'
+    item: requirements.architecture.1
+  status: approved
+  note_section: for_you
+  example:
+    file: Controllers/ProductsController.cs
+    find: '        public async Task<ActionResult<Product>> Get(int id)'
+    replace: "        //The assignment asks controller actions to use DTOs (for example ProductDto), not\
+      \ the entity Product\n        public async Task<ActionResult<Product>> Get(int id)"
+  approved_notes:
+  - words: asks controller actions to use DTOs
+    what: the note about an action that takes or returns an entity
+  never_a_violation: The note of rule {rule:hw07-dto-use-note} about using DTOs instead of entities.
+- id: hw07-automapper-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: 'AutoMapper is taught in HW7, so a note may say that the mapping between entities and DTOs is
+    done with AutoMapper: a mapping `Profile` with `CreateMap`, registered with `AddAutoMapper`, and `IMapper`
+    received in the constructor of the class that maps. Add one note above the constructor of the controller
+    (or above the controller class), in the wording of this rule''s example; never add the package, the
+    profile, the registration or the parameter.'
+  files:
+  - .cs
+  when_found:
+  - hw07-automapper-package
+  - hw07-create-map
+  - hw07-add-automapper
+  - hw07-imapper-injected
+  origin:
+    source: task_text
+    quote: AutoMapper was taught and is required for the mapping between entities and DTOs.
+  status: approved
+  note_section: for_you
+  example:
+    file: Controllers/ProductsController.cs
+    find: '        public ProductsController(IProductService service)'
+    replace: "        //The assignment asks to use AutoMapper for the mapping between entities and DTOs:\
+      \ receive IMapper in the constructor and call it here\n        public ProductsController(IProductService\
+      \ service)"
+  approved_notes:
+  - words: use AutoMapper for the mapping
+    what: the note about a missing AutoMapper, profile, registration or IMapper
+  never_a_violation: The note of rule {rule:hw07-automapper-note} about using AutoMapper.
+- id: hw07-dto-content-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: 'When a response DTO has a Password, a hash or a salt, add a note above that property, in the
+    wording of this rule''s example. In the same way, add a short note above the DTO''s declaration when
+    it declares a method with a body, when a DTO with a Password is also returned to the client (it should
+    be a request DTO), or when the DTOs have no validation attribute (recommended: `[Required]`, `[StringLength]`,
+    `[Range]`, `[EmailAddress]`). Never remove a property, a method or an attribute and never add one;
+    never write a DTO. A login or sign-up request DTO may contain a Password. A DTO may be a `record`
+    or a class.'
+  files:
+  - .cs
+  when_found:
+  - hw07-dto-validation
+  - hw07-dto-no-methods
+  - hw07-response-dto-no-secrets
+  - hw07-secret-dto-is-request
+  origin:
+    source: intake
+    quote: A response DTO (a name with Response, Respon, Res or Output, even misspelled) does not contain
+      a Password, a hash or a salt
+    item: requirements.clean_code.3
+  status: approved
+  note_section: for_you
+  example:
+    file: DTOs/UserResponseDto.cs
+    find: '    public string Password { get; set; }'
+    replace: "    //The assignment asks not to send sensitive data to the client: a response DTO should\
+      \ not have a Password\n    public string Password { get; set; }"
+  approved_notes:
+  - words: a response DTO should not have a Password
+    what: the note about a Password in a response DTO
+  - words: DTO should only hold data
+    what: the note about a method in a DTO
+  - words: Validation attributes are recommended
+    what: the comment about missing validation attributes
+  never_a_violation: The notes of rule {rule:hw07-dto-content-note} about a DTO's content (a Password,
+    a method, validation attributes).
+  clarification: A missing validation attribute and a Password DTO that is also returned are only comments
+    for the student, never a failure.
+- id: hw07-dto-not-judged
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'Never mention whether a DTO is minimal (only the fields an operation needs), and never mention
+    serialization to JSON or XML: a plain DTO already converts.'
+  origin:
+    source: intake
+    quote: Whether the DTO is minimal (the reviewer is not built, so this is not judged)
+    item: lecturer_decisions.not_to_mention.1
+  status: approved
+- id: hw07-service-return-not-judged
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'Never mention whether a service method returns an entity or a DTO: the mapping is done in the controller, and either way is accepted.'
+  origin:
+    source: intake
+    quote: Whether a service returns an entity or a DTO (the mapping is done in the controller, so an entity is the expected answer; never point it out to a student who did it differently)
+    item: lecturer_decisions.not_to_mention.4
+  status: approved
+- id: hw07-ioptions-not-taught
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: '`IOptions` has still not been taught: never mention it or ask for it, in any note.'
+  origin:
+    source: intake
+    quote: IOptions
+    item: not_yet_taught.1
+  status: approved
+  forbidden_text:
+  - pattern: \bIOptions
+    new_only: true
+    message: added text must never mention IOptions (not taught yet)
+examples: []

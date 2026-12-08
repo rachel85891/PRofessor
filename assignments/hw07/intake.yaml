@@ -1,0 +1,46 @@
+# DRAFT of assignments/hw07/intake.yaml, written by the planner on 2026-12-06 for Racheli's approval.
+# Kept in planner\tasks until the HW06 round has finished; then copied to assignments/hw07/ (with task.md).
+# Sources: [L] the lecturer's slide, [R] Racheli's decisions (2026-12-02/03), [S] survey of the clones (totals), [P] planner suggestion.
+# No applies_when: [R] 2026-12-03 the assignment applies to every repo.
+# yaml-language-server: $schema=../../course/schemas/intake.schema.json
+
+id: hw07
+order: 7
+title: DTOs between the layers
+check_commit: latest              # [R], as hw05 and hw06
+
+taught: [controllers, http endpoints, layer projects, dependency injection, Entity Framework, DbContext and DbSet, async/await, LINQ queries, DTOs, AutoMapper]
+not_yet_taught: [IOptions]        # [P] as hw06
+
+lecturer_decisions:
+  accepted_alternatives:
+    - "A DTO may be a record or a class"                                                     # [R] 2026-12-03
+    - "Separate request and response DTOs, or one DTO per entity, are both fine, as long as a DTO that carries a Password is not also returned to the client"   # [R] 2026-12-03, 2026-12-06
+    - "A login or sign-up request DTO may contain a Password"                                # [P] [S] 14 of 16 repos have it
+  not_to_mention:
+    - "Whether the DTO is minimal (the reviewer is not built, so this is not judged)"        # [P]
+    - "Serialization to JSON or XML (a plain DTO already converts)"                          # [L4] [P]
+    - "Validation attributes are only a comment, never a failure"                            # [R] 2026-12-03
+    - "Whether a service returns an entity or a DTO (the mapping is done in the controller, so an entity is the expected answer; never point it out to a student who did it differently)"   # [L] 2026-12-07
+
+requirements:
+  return_values: []
+  clean_code:
+    # [L3][R] severity minor: a comment for students without validation. [S] 11 of 17 have it.
+    - {text: "The DTOs have validation attributes (for example Required, Range, StringLength, EmailAddress, RegularExpression)", severity: minor}
+    # [L5][P] [S] no DTO has a method with a body.
+    - {text: "A DTO holds only data: it declares no method with a body", severity: major}
+    # [L6][P] request DTOs may hold a Password; a response DTO must not. [S] 1 response DTO with Password.
+    - {text: "A response DTO (a name with Response, Respon, Res or Output, even misspelled) does not contain a Password, a hash or a salt", severity: major}
+    # [R] 2026-12-06: separate request and response DTOs where needed. [P] minor, a comment only (feedback notes_only): the check goes by names, so a wrong flag must never count as a failure. [S] 7 of 17 repos share one DTO; a test on 2 flagged repos found 1 false alarm.
+    - {text: "A DTO that carries a Password, a hash or a salt is a request DTO (named like a request, login or sign-up), not a type that is also returned to the client. A comment only, never a failure", severity: minor}
+  architecture:
+    # [L1][R] [S] the real check flags 8 or 9 of 17 repos.
+    - {text: "A controller action does not take or return an entity: it uses DTOs (types ending in Dto), except simple types", severity: critical}
+    # [L1][R] Every entity has a DTO. Written to the author as a reviewer item if no check fits.
+    - {text: "Each entity has its own DTO type, in a DTO project or folder", severity: major}
+    # [R] AutoMapper required (option A, hand mapping fails).
+    - {text: "AutoMapper is used for the mapping: the package is referenced", severity: major}
+    - {text: "A mapping Profile with CreateMap exists, and AddAutoMapper registers it", severity: major}
+    - {text: "The mapper (IMapper) is injected where the mapping is done", severity: major}
+  general: []

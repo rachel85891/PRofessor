@@ -29,7 +29,7 @@ from hw_checker.services.review_policy import role_policy
 from tests.unit.services.fixer_data import COURSE, SOURCE, config
 
 ASSIGNMENTS = SOURCE.load_all()
-CHECKED = ("hw01", "hw02", "hw03", "hw04", "hw05", "hw06")
+CHECKED = ("hw01", "hw02", "hw03", "hw04", "hw05", "hw06", "hw07")
 EXAMPLE_REASON = "An example the prompts show."
 
 
