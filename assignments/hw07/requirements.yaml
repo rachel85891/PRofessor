@@ -149,6 +149,9 @@ requirements:
         name: api|web
     in:
     - api
+    exclude_paths:
+    - '**/*Test*/**'
+    - '**/*Test*.cs'
   feedback: notes_only
   origin:
     source: intake
