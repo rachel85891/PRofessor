@@ -136,6 +136,39 @@ def test_an_entity_in_a_non_api_project_does_not_count(tmp_path: Path) -> None:
     assert passes("hw07-controller-no-entity", tmp_path, files)
 
 
+TESTED = {
+    **API,
+    "Api.Tests/Api.Tests.csproj": LIB,
+    "Api.Tests/UsersTests.cs": "private async Task<User> SaveUserAsync(string email) { }",
+}
+
+
+def controller(result: str) -> dict[str, str]:
+    code = f"public async Task<ActionResult<{result}>> Get(int id) {{ }}"
+    return {**TESTED, "Api/Controllers/UsersController.cs": code}
+
+
+def test_a_test_project_helper_returning_an_entity_is_not_a_controller_action(
+    tmp_path: Path,
+) -> None:
+    assert passes("hw07-controller-no-entity", tmp_path, controller("UserDto"))
+
+
+def test_a_real_controller_is_still_found_next_to_a_test_project(tmp_path: Path) -> None:
+    write(tmp_path, controller("User"))
+    outcome = CHECKER.check(
+        CheckInput(
+            repo_dir=tmp_path,
+            assignment=HW07,
+            requirement=requirement("hw07-controller-no-entity"),
+            architecture=LocalArchitectureEvidenceReader().scan(tmp_path),
+        )
+    )
+    assert isinstance(outcome, tuple) and len(outcome) == 1
+    assert outcome[0].evidence is not None
+    assert outcome[0].evidence.file_path == "Api/Controllers/UsersController.cs"
+
+
 @pytest.mark.parametrize(
     "code",
     ['public string Full() { return "x"; }', 'public string Full() => "x";'],
