@@ -127,10 +127,8 @@ requirements:
   status: approved
 - id: hw07-controller-no-entity
   kind: structure
-  title: 'A controller action does not take or return an entity: it uses DTOs (types ending in Dto), except
-    simple types'
-  description: 'Two patterns: an action parameter and an action return type that are neither a simple
-    type nor a type ending in Dto.'
+  title: 'A controller action does not take or return a database entity: it uses DTOs (types ending in Dto), except simple types'
+  description: 'Two patterns: an action parameter and an action return type that is a database entity (the type of a DbSet property).'
   severity: critical
   allowed_alternatives:
   - Simple types (int, string, bool and so on) may be taken or returned
@@ -139,8 +137,8 @@ requirements:
   check: code_patterns
   params:
     patterns:
-    - \[From(?:Body|Query|Route)\]\s*(?!(?:string|int|long|bool|decimal|double|Guid|DateTime|DateOnly)\b)(?!\w*(?:Dto|DTO))[A-Z]\w*
-    - (?:ActionResult|Task)<\s*(?:(?:IEnumerable|List|ICollection)<\s*)?(?!(?:IEnumerable|List|ICollection|IList|ActionResult|IActionResult|string|int|long|bool|decimal|double|Guid|DateTime|DateOnly|object)\b)(?!\w*(?:Dto|DTO))[A-Z]\w*
+    - '\[From(?:Body|Query|Route)\]\s*(?:(?:IEnumerable|List|ICollection|IList)<\s*)*(?:\w+\.)*+(?!\w*(?:Dto|DTO))(?P<type>(?:{dbset_types})\b)'
+    - '\b(?:ActionResult|Task)<\s*(?:(?:ActionResult|IEnumerable|List|ICollection|IList)<\s*)*(?:\w+\.)*+(?!\w*(?:Dto|DTO))(?P<type>(?:{dbset_types})\b)'
     where: code
     must: absent
     roles:
@@ -152,6 +150,83 @@ requirements:
     exclude_paths:
     - '**/*Test*/**'
     - '**/*Test*.cs'
+    message:
+      en: '{examples}: a database entity, not a DTO. Total: {count}.'
+      he: '{examples}: ישות של מסד הנתונים ולא DTO. סך הכול: {count}.'
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'A controller action does not take or return an entity: it uses DTOs (types ending in Dto),
+      except simple types'
+    item: requirements.architecture.1
+  status: approved
+- id: hw07-controller-entities-layer-type
+  kind: structure
+  title: 'A controller action does not take or return a type declared in the entities project that is not a DTO'
+  description: 'Two patterns: an action parameter and an action return type declared in the entities project, that is not a database entity and is not a type ending in Dto.'
+  severity: major
+  allowed_alternatives:
+  - Simple types (int, string, bool and so on) may be taken or returned
+  - A DTO may be a record or a class
+  - Separate request and response DTOs, or one DTO per entity, are both fine
+  check: code_patterns
+  params:
+    patterns:
+    - '\[From(?:Body|Query|Route)\]\s*(?:(?:IEnumerable|List|ICollection|IList)<\s*)*(?:\w+\.)*+(?!(?:string|int|long|bool|decimal|double|Guid|DateTime|DateOnly|object|IActionResult|ActionResult|Task|IEnumerable|List|ICollection|IList)\b)(?!\w*(?:Dto|DTO))(?!(?:{dbset_types})\b)(?P<type>\b(?:{role_types:entities})\b)'
+    - '\b(?:ActionResult|Task)<\s*(?:(?:ActionResult|IEnumerable|List|ICollection|IList)<\s*)*(?:\w+\.)*+(?!(?:string|int|long|bool|decimal|double|Guid|DateTime|DateOnly|object|IActionResult|ActionResult|Task|IEnumerable|List|ICollection|IList)\b)(?!\w*(?:Dto|DTO))(?!(?:{dbset_types})\b)(?P<type>\b(?:{role_types:entities})\b)'
+    where: code
+    must: absent
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      entities:
+        name: entit|enit|model|domain
+    in:
+    - api
+    exclude_paths:
+    - '**/*Test*/**'
+    - '**/*Test*.cs'
+    message:
+      en: '{examples}: declared in the entities project, not a DTO. Total: {count}.'
+      he: '{examples}: מוגדר בפרויקט הישויות ואינו DTO. סך הכול: {count}.'
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'A controller action does not take or return an entity: it uses DTOs (types ending in Dto),
+      except simple types'
+    item: requirements.architecture.1
+  status: approved
+- id: hw07-controller-plain-model
+  kind: structure
+  title: 'A controller action does not take or return a plain model that is not a DTO: its name ends in Dto, except simple types'
+  description: 'Two patterns: an action parameter and an action return type that are none of a simple type, a type ending in Dto, a database entity or a type declared in the entities project.'
+  severity: minor
+  allowed_alternatives:
+  - Simple types (int, string, bool and so on) may be taken or returned
+  - A DTO may be a record or a class
+  - Separate request and response DTOs, or one DTO per entity, are both fine
+  check: code_patterns
+  params:
+    patterns:
+    - '\[From(?:Body|Query|Route)\]\s*(?:(?:IEnumerable|List|ICollection|IList)<\s*)*(?:\w+\.)*+(?!(?:string|int|long|bool|decimal|double|Guid|DateTime|DateOnly|object|IActionResult|ActionResult|Task|IEnumerable|List|ICollection|IList)\b)(?!\w*(?:Dto|DTO))(?!(?:{dbset_types}|{role_types:entities})\b)(?P<type>[A-Z]\w*)'
+    - '\b(?:ActionResult|Task)<\s*(?:(?:ActionResult|IEnumerable|List|ICollection|IList)<\s*)*(?:\w+\.)*+(?!(?:string|int|long|bool|decimal|double|Guid|DateTime|DateOnly|object|IActionResult|ActionResult|Task|IEnumerable|List|ICollection|IList)\b)(?!\w*(?:Dto|DTO))(?!(?:{dbset_types}|{role_types:entities})\b)(?P<type>[A-Z]\w*)'
+    where: code
+    must: absent
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      entities:
+        name: entit|enit|model|domain
+    in:
+    - api
+    exclude_paths:
+    - '**/*Test*/**'
+    - '**/*Test*.cs'
+    message:
+      en: '{examples}: not a DTO. Total: {count}.'
+      he: '{examples}: אינו DTO. סך הכול: {count}.'
   feedback: notes_only
   origin:
     source: intake
