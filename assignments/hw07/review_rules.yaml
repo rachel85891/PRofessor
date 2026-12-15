@@ -6,13 +6,15 @@ rules:
   - fixer
   - judge
   kind: note_only
-  text: When a controller action takes or returns an entity, or an entity has no DTO of its own, add a
+  text: When a controller action takes or returns an entity or another type that is not a DTO, or an entity has no DTO of its own, add a
     note above that action (above the entity class if it has no DTO), in the wording of this rule's example;
     never create a DTO, change a signature or write the mapping.
   files:
   - .cs
   when_found:
   - hw07-controller-no-entity
+  - hw07-controller-entities-layer-type
+  - hw07-controller-plain-model
   - hw07-dto-per-entity
   origin:
     source: intake

@@ -289,7 +289,7 @@ def test_a_repo_with_two_dbsets_uses_both_names(tmp_path: Path) -> None:
     assert "Total: 4." in found.message_en
 
 
-def test_a_repo_with_no_dbset_skips_the_pattern(tmp_path: Path) -> None:
+def test_a_repo_with_no_dbset_gives_a_dbset_pattern_no_match(tmp_path: Path) -> None:
     root = write(tmp_path, {"R.cs": "class R { void A() { _context.Users.ToList(); } }\n"})
 
     assert run(root, patterns=[DBSET]) == ()
@@ -306,6 +306,242 @@ def test_a_dbset_name_is_escaped() -> None:
         False,
         False,
     ]
+
+
+# ---------------------------------------------------------------- {dbset_types}, {role_types}
+
+
+TYPE_ROLES: dict[str, Any] = {
+    "api": {"sdk": "Microsoft.NET.Sdk.Web", "name": "api"},
+    "entities": {"name": "entit"},
+}
+IN_TYPES: dict[str, Any] = {"roles": TYPE_ROLES, "in": ["api"]}
+TYPED = {"Api/Api.csproj": WEB, "Entities/Entities.csproj": LIB, "Data/Data.csproj": LIB}
+ENTITIES = "namespace Shop.Entities;\npublic class User { }\npublic class Login { }\n"
+USES = (
+    "class C\n"
+    "{\n"
+    "    void A(User a, List<User> b, User? c, Models.User d, Users e, UserDto f) { }\n"
+    "}\n"
+)
+ANY_TYPE = r"(?P<type>\b(?:{dbset_types})\b)"
+
+
+def test_dbset_types_are_the_t_of_the_dbsets_also_as_generic_argument_nullable_or_qualified(
+    tmp_path: Path,
+) -> None:
+    root = write(tmp_path, {"Data/Context.cs": CONTEXT, "Api/C.cs": USES})
+
+    found = finding(run(root, patterns=[ANY_TYPE], exclude_paths=["Data/**"]))
+
+    assert "Total: 4." in found.message_en
+    assert "`Users`" not in found.message_en
+    assert found.message_en.count("`User`") == 4
+
+
+def test_a_repo_with_no_dbset_gives_a_dbset_types_pattern_no_match(tmp_path: Path) -> None:
+    root = write(tmp_path, {"Api/C.cs": USES})
+
+    assert run(root, patterns=[ANY_TYPE]) == ()
+
+
+def test_a_dbset_types_name_is_escaped_and_alone_in_its_word() -> None:
+    [pattern] = _compiled(("^{dbset_types}$",), (), {"{dbset_types}": ("A.B", "User")})
+
+    assert [bool(pattern.search(t)) for t in ("A.B", "User", "AXB", "UserDto")] == [
+        True,
+        True,
+        False,
+        False,
+    ]
+
+
+def test_role_types_are_the_types_declared_in_the_projects_of_the_role(tmp_path: Path) -> None:
+    root = write(
+        tmp_path,
+        {
+            **TYPED,
+            "Entities/E.cs": ENTITIES,
+            "Api/C.cs": "class C { void A(Login a, Other b) { } }\n",
+        },
+    )
+    pattern = r"(?P<type>\b(?:{role_types:entities})\b)"
+
+    found = finding(run(root, patterns=[pattern], **IN_TYPES))
+
+    assert "`Login`" in found.message_en
+    assert "Total: 1." in found.message_en
+
+
+def test_role_types_may_name_a_role_that_is_not_searched(tmp_path: Path) -> None:
+    root = write(
+        tmp_path,
+        {**TYPED, "Entities/E.cs": ENTITIES, "Api/C.cs": "class C { void A(Login a) { } }\n"},
+    )
+    both = r"\b(?:{role_types:entities})\b"
+
+    found = finding(run(root, patterns=[both], roles=TYPE_ROLES))
+
+    assert "Total: 3." in found.message_en
+    assert "Api/C.cs" in found.message_en
+
+
+def test_a_role_with_no_types_gives_a_pattern_on_it_no_match(tmp_path: Path) -> None:
+    root = write(tmp_path, {**TYPED, "Api/C.cs": "class C { void A(Login a) { } }\n"})
+
+    assert run(root, patterns=[r"\b{role_types:entities}\b"], roles=TYPE_ROLES) == ()
+
+
+def test_a_role_type_and_an_api_type_with_one_simple_name_are_one_name(tmp_path: Path) -> None:
+    files = {
+        **TYPED,
+        "Entities/E.cs": ENTITIES,
+        "Api/C.cs": "class User { }\nclass C { User u; }\n",
+    }
+    root = write(tmp_path, files)
+
+    found = finding(
+        run(
+            root,
+            patterns=[r"(?P<type>\b(?:{role_types:entities})\b) u"],
+            **IN_TYPES,
+        )
+    )
+
+    assert "`User`" in found.message_en
+
+
+OTHER = {"Api/C.cs": "class C { void A(Other a) { } }\n"}
+
+
+@pytest.mark.parametrize(
+    "positive",
+    [r"(?P<type>(?:{dbset_types})\b)", r"\b(?:{dbset})\b", r"\b{dbset_types}\b"],
+)
+def test_a_placeholder_with_no_value_never_matches_in_a_positive_pattern(
+    tmp_path: Path, positive: str
+) -> None:
+    root = write(tmp_path, {"Api/C.cs": "class C { void A(User Users, Other o) { } }\n"})
+
+    assert run(root, patterns=[positive]) == ()
+
+
+@pytest.mark.parametrize(
+    "negative",
+    [r"\((?!{dbset_types}\b)(?P<type>\w+)", r"\((?!(?:{dbset})\b)(?P<type>\w+)"],
+)
+def test_a_placeholder_with_no_value_in_a_negative_lookahead_lets_the_pattern_match(
+    tmp_path: Path, negative: str
+) -> None:
+    root = write(tmp_path, OTHER)
+
+    found = finding(run(root, patterns=[negative]))
+
+    assert found.message_en.count("`Other`") == 1
+
+
+def test_a_negative_lookahead_on_a_placeholder_with_values_still_excludes_them(
+    tmp_path: Path,
+) -> None:
+    code = "class C { void A(User a) { } void B(Other b) { } }\n"
+    root = write(tmp_path, {"Data/Context.cs": CONTEXT, "Api/C.cs": code})
+
+    found = finding(run(root, patterns=[r"\((?!{dbset_types}\b)(?P<type>\w+)"]))
+
+    assert "`Other`" in found.message_en and "Total: 1." in found.message_en
+
+
+def test_a_role_placeholder_with_no_value_in_a_negative_lookahead_lets_the_pattern_match(
+    tmp_path: Path,
+) -> None:
+    root = write(tmp_path, {**TYPED, "Api/C.cs": "class C { void A(Login a) { } }\n"})
+
+    found = finding(
+        run(root, patterns=[r"\((?!{role_types:entities}\b)(?P<type>\w+)"], roles=TYPE_ROLES)
+    )
+
+    assert "`Login`" in found.message_en
+
+
+def test_an_empty_placeholder_is_a_token_that_never_matches() -> None:
+    [negative] = _compiled((r"^(?!{dbset}\b)x$",), ())
+    [positive] = _compiled(("^{dbset}$",), ())
+
+    assert negative.search("x") and not positive.search("") and not positive.search("a")
+
+
+def test_not_evaluated_for_a_placeholder_when_the_evidence_is_unavailable(tmp_path: Path) -> None:
+    root = write(tmp_path, TYPED)
+
+    assert (
+        run(root, unavailable(), patterns=["{dbset_types}"])
+        is NotEvaluatedReason.EVIDENCE_UNAVAILABLE
+    )
+    assert (
+        run(root, unavailable(), patterns=["{role_types:entities}"], roles=TYPE_ROLES)
+        is NotEvaluatedReason.EVIDENCE_UNAVAILABLE
+    )
+
+
+# ---------------------------------------------------------------- type group and message
+
+
+def test_a_type_group_shows_only_the_type_and_its_place(tmp_path: Path) -> None:
+    root = write(tmp_path, {"A.cs": "class A\n{\n    void M([FromBody] Login l) { }\n}\n"})
+
+    found = finding(run(root, patterns=[r"\[FromBody\]\s*(?P<type>[A-Z]\w*)"]))
+
+    assert "`Login` (A.cs, line 3)" in found.message_en
+    assert "FromBody" not in found.message_en
+    assert found.evidence is not None
+    assert found.evidence.quote == "void M([FromBody] Login l) { }"
+
+
+def test_a_pattern_without_the_group_or_with_it_unused_shows_the_whole_match(
+    tmp_path: Path,
+) -> None:
+    root = write(
+        tmp_path, {"A.cs": "class A { void M([FromBody] Login l, [FromQuery] int n) { } }\n"}
+    )
+
+    found = finding(run(root, patterns=[r"\[From(?:Body|Query)\]\s*(?:(?P<type>Login)|int)"]))
+
+    assert "`[FromBody] Login`" not in found.message_en
+    assert "`Login`" in found.message_en
+    assert "`[FromQuery] int`" in found.message_en
+
+
+def test_a_message_words_the_finding_in_both_languages(tmp_path: Path) -> None:
+    root = write(tmp_path, {"A.cs": "class A { void M([FromBody] Login l) { } }\n"})
+    message = {"en": "{examples} is not a DTO ({count}).", "he": "{examples} אינו DTO ({count})."}
+
+    found = finding(run(root, patterns=[r"\[FromBody\]\s*(?P<type>\w+)"], message=message))
+
+    assert found.message_en == "`Login` (A.cs, line 1) is not a DTO (1)."
+    assert found.message_he == "`Login` (A.cs, שורה 1) אינו DTO (1)."
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"patterns": ["x"], "message": {"en": "{where}", "he": "{examples}"}},
+        {"patterns": ["x"], "message": {"en": " ", "he": "{examples}"}},
+        {"patterns": ["x"], "message": {"en": "{examples", "he": "{examples}"}},
+        {"patterns": ["x"], "message": {"en": "{examples}"}},
+        {"patterns": ["x"], "must": "present", "message": {"en": "a", "he": "b"}},
+        {"patterns": ["{role_types:nowhere}"], "roles": ROLES},
+        {"patterns": ["{role_types:api}"]},
+        {"patterns": ["x"], "roles": ROLES},
+    ],
+)
+def test_bad_new_params_are_refused(params: dict[str, Any]) -> None:
+    assert REGISTRY.validate_params("code_patterns", params)
+
+
+def test_roles_are_allowed_without_in_when_a_pattern_names_a_role() -> None:
+    params: dict[str, Any] = {"patterns": ["{role_types:api}"], "roles": ROLES}
+
+    assert not REGISTRY.validate_params("code_patterns", params)
 
 
 # ---------------------------------------------------------------- evidence
@@ -374,5 +610,6 @@ def test_the_check_is_in_the_catalog_with_its_schema() -> None:
         "in",
         "suffixes",
         "exclude_paths",
+        "message",
     }
     assert '"must"' in described.params_schema

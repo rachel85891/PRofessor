@@ -8,7 +8,7 @@ import yaml
 
 from hw_checker.adapters.architecture_evidence import LocalArchitectureEvidenceReader
 from hw_checker.config.settings import REPO_ROOT
-from hw_checker.domain import CheckInput, Feedback, ItemStatus, Requirement, Severity
+from hw_checker.domain import CheckInput, Feedback, Finding, ItemStatus, Requirement, Severity
 from tests.unit.repo_content.test_hw05_assignment import ALL, COURSE, HW05, _round
 from tests.unit.repo_content.test_hw06_assignment import CHECKER, HW06, LIB, WEB, write
 
@@ -19,6 +19,8 @@ IDS = (
     "hw07-response-dto-no-secrets",
     "hw07-secret-dto-is-request",
     "hw07-controller-no-entity",
+    "hw07-controller-entities-layer-type",
+    "hw07-controller-plain-model",
     "hw07-dto-per-entity",
     "hw07-automapper-package",
     "hw07-create-map",
@@ -49,8 +51,50 @@ def passes(requirement_id: str, root: Path, files: dict[str, str]) -> bool:
     return not outcome
 
 
+CONTEXT = (
+    "public class ShopContext : DbContext\n"
+    "{\n"
+    "    public DbSet<User> Users { get; set; }\n"
+    "    public DbSet<Order> Orders { get; set; }\n"
+    "    public DbSet<Category> Categories { get; set; }\n"
+    "}\n"
+)
+ENTITY_TYPES = (
+    "public class User { }\npublic class Order { }\npublic class Category { }\n"
+    "public class PasswordToCheck { }\npublic record UserDto(int Id);\n"
+)
+SHOP = {**API, "Data/Context.cs": CONTEXT, "Entities/E.cs": ENTITY_TYPES}
+TIERS = (
+    "hw07-controller-no-entity",
+    "hw07-controller-entities-layer-type",
+    "hw07-controller-plain-model",
+)
+
+
 def api(code: str) -> dict[str, str]:
-    return {**API, "Api/C.cs": code}
+    return {**SHOP, "Api/C.cs": code}
+
+
+def tiers_fired(root: Path, files: dict[str, str]) -> dict[str, tuple[Finding, ...]]:
+    """The findings of each controller tier on the made-up repo; an empty one did not fire."""
+    write(root, files)
+    fired: dict[str, tuple[Finding, ...]] = {}
+    for tier in TIERS:
+        outcome = CHECKER.check(
+            CheckInput(
+                repo_dir=root,
+                assignment=HW07,
+                requirement=requirement(tier),
+                architecture=LocalArchitectureEvidenceReader().scan(root),
+            )
+        )
+        assert isinstance(outcome, tuple), outcome
+        fired[tier] = outcome
+    return fired
+
+
+def only(fired: dict[str, tuple[Finding, ...]]) -> list[str]:
+    return [tier for tier, found in fired.items() if found]
 
 
 def entities(code: str) -> dict[str, str]:
@@ -83,6 +127,8 @@ def test_every_requirement_is_notes_only_with_its_severity_and_dependencies() ->
     assert all(r.feedback is Feedback.NOTES_ONLY for r in HW07.requirements)
     severities = {r.id: r.severity for r in HW07.requirements}
     assert severities.pop("hw07-controller-no-entity") is Severity.CRITICAL
+    assert severities.pop("hw07-controller-entities-layer-type") is Severity.MAJOR
+    assert severities.pop("hw07-controller-plain-model") is Severity.MINOR
     assert severities.pop("hw07-dto-validation") is Severity.MINOR
     assert severities.pop("hw07-secret-dto-is-request") is Severity.MINOR
     assert set(severities.values()) == {Severity.MAJOR} and len(severities) == 7
@@ -137,7 +183,7 @@ def test_an_entity_in_a_non_api_project_does_not_count(tmp_path: Path) -> None:
 
 
 TESTED = {
-    **API,
+    **SHOP,
     "Api.Tests/Api.Tests.csproj": LIB,
     "Api.Tests/UsersTests.cs": "private async Task<User> SaveUserAsync(string email) { }",
 }
@@ -155,18 +201,168 @@ def test_a_test_project_helper_returning_an_entity_is_not_a_controller_action(
 
 
 def test_a_real_controller_is_still_found_next_to_a_test_project(tmp_path: Path) -> None:
-    write(tmp_path, controller("User"))
-    outcome = CHECKER.check(
-        CheckInput(
-            repo_dir=tmp_path,
-            assignment=HW07,
-            requirement=requirement("hw07-controller-no-entity"),
-            architecture=LocalArchitectureEvidenceReader().scan(tmp_path),
-        )
-    )
-    assert isinstance(outcome, tuple) and len(outcome) == 1
+    outcome = tiers_fired(tmp_path, controller("User"))["hw07-controller-no-entity"]
+
+    assert len(outcome) == 1
     assert outcome[0].evidence is not None
     assert outcome[0].evidence.file_path == "Api/Controllers/UsersController.cs"
+
+
+def test_a_test_project_with_a_non_dto_type_fires_no_tier(tmp_path: Path) -> None:
+    files = {
+        **SHOP,
+        "Api.Tests/Api.Tests.csproj": LIB,
+        "Api.Tests/T.cs": (
+            "public ActionResult Post([FromBody] User a, [FromBody] PasswordToCheck b) { }\n"
+            "public Task<ActionResult<Result>> Get() { }\n"
+        ),
+    }
+    assert only(tiers_fired(tmp_path, files)) == []
+
+
+# ---------------------------------------------------------------- 3b. the three tiers
+
+
+def test_an_action_taking_a_database_entity_fires_the_critical_tier_only(tmp_path: Path) -> None:
+    fired = tiers_fired(tmp_path, api("public ActionResult Post([FromBody] User user) { }"))
+
+    assert only(fired) == ["hw07-controller-no-entity"]
+    assert requirement("hw07-controller-no-entity").severity is Severity.CRITICAL
+
+
+def test_an_entity_is_found_by_its_type_not_by_its_dbset_property_name(tmp_path: Path) -> None:
+    code = "public Task<ActionResult<List<Category>>> Get() { }"
+
+    assert only(tiers_fired(tmp_path, api(code))) == ["hw07-controller-no-entity"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "public ActionResult Post([FromBody] Models.User? user) { }",
+        "public ActionResult Post([FromBody] List<User> users) { }",
+        "public Task<ActionResult<IEnumerable<User>>> Get() { }",
+    ],
+)
+def test_an_entity_in_a_namespace_a_nullable_or_a_collection_is_found(
+    tmp_path: Path, code: str
+) -> None:
+    assert only(tiers_fired(tmp_path, api(code))) == ["hw07-controller-no-entity"]
+
+
+def test_a_type_of_the_entities_project_without_a_dbset_fires_the_major_tier_only(
+    tmp_path: Path,
+) -> None:
+    fired = tiers_fired(
+        tmp_path, api("public ActionResult Login([FromBody] PasswordToCheck p) { }")
+    )
+
+    assert only(fired) == ["hw07-controller-entities-layer-type"]
+    assert requirement("hw07-controller-entities-layer-type").severity is Severity.MAJOR
+
+
+def test_a_plain_model_outside_the_entities_project_fires_the_minor_tier_only(
+    tmp_path: Path,
+) -> None:
+    code = "class LoginRequest { }\npublic ActionResult Login([FromBody] LoginRequest r) { }"
+    fired = tiers_fired(tmp_path, api(code))
+
+    assert only(fired) == ["hw07-controller-plain-model"]
+    assert requirement("hw07-controller-plain-model").severity is Severity.MINOR
+
+
+def test_a_plain_result_class_returned_by_an_action_fires_the_minor_tier(tmp_path: Path) -> None:
+    fired = tiers_fired(tmp_path, api("public Task<ActionResult<Result>> Get() { }"))
+
+    assert only(fired) == ["hw07-controller-plain-model"]
+
+
+EARLY = {**API, "Entities/E.cs": "public record UserDto(int Id);\n"}
+EARLY_ACTION = "public ActionResult Post([FromBody] User user) { }\n"
+
+
+def test_in_a_repo_with_no_dbset_a_plain_user_class_in_the_api_project_is_the_minor_tier(
+    tmp_path: Path,
+) -> None:
+    files = {**EARLY, "Api/C.cs": "public class User { }\n" + EARLY_ACTION}
+
+    assert only(tiers_fired(tmp_path, files)) == ["hw07-controller-plain-model"]
+
+
+def test_in_a_repo_with_no_dbset_a_user_class_in_the_entities_project_is_the_major_tier(
+    tmp_path: Path,
+) -> None:
+    files = {
+        **EARLY,
+        "Entities/User.cs": "public class User { }\n",
+        "Api/C.cs": EARLY_ACTION,
+    }
+
+    assert only(tiers_fired(tmp_path, files)) == ["hw07-controller-entities-layer-type"]
+
+
+def test_in_a_repo_with_no_dbset_a_controller_with_only_dtos_fires_no_tier(tmp_path: Path) -> None:
+    code = (
+        "public ActionResult Post([FromBody] UserDto a) { }\n"
+        "public ActionResult<UserDto> Get() { }\n"
+    )
+
+    assert only(tiers_fired(tmp_path, {**EARLY, "Api/C.cs": code})) == []
+
+
+def test_dtos_and_simple_types_fire_no_tier(tmp_path: Path) -> None:
+    code = (
+        "public ActionResult Post([FromBody] UserDto a, [FromQuery] int n, [FromRoute] Guid g) {}\n"
+        "public Task<ActionResult<List<OrderDto>>> Get() { }\n"
+        "public Task<IActionResult> Put([FromBody] Models.CategoryDTO c) { }\n"
+        "public ActionResult<string> Name() { }\n"
+    )
+    assert only(tiers_fired(tmp_path, api(code))) == []
+
+
+def test_an_action_using_all_three_kinds_is_noted_once_per_tier(tmp_path: Path) -> None:
+    code = (
+        "class LoginRequest { }\n"
+        "public ActionResult A([FromBody] User u, [FromBody] PasswordToCheck p, "
+        "[FromBody] LoginRequest r) { }\n"
+    )
+    fired = tiers_fired(tmp_path, api(code))
+
+    assert only(fired) == list(TIERS)
+    [entity] = fired["hw07-controller-no-entity"]
+    [layer] = fired["hw07-controller-entities-layer-type"]
+    [plain] = fired["hw07-controller-plain-model"]
+    assert "`User`" in entity.message_en and "PasswordToCheck" not in entity.message_en
+    assert "`PasswordToCheck`" in layer.message_en and "`User`" not in layer.message_en
+    assert "`LoginRequest`" in plain.message_en and "PasswordToCheck" not in plain.message_en
+
+
+def code_for(name: str) -> str:
+    return f"class LoginRequest {{ }}\npublic ActionResult A([FromBody] {name} x) {{ }}\n"
+
+
+def test_each_tier_finding_names_the_type_and_not_the_signature(tmp_path: Path) -> None:
+    expected = {
+        "User": (
+            "hw07-controller-no-entity",
+            "`User` (Api/C.cs, line 2): a database entity, not a DTO.",
+        ),
+        "PasswordToCheck": (
+            "hw07-controller-entities-layer-type",
+            "`PasswordToCheck` (Api/C.cs, line 2): declared in the entities project, not a DTO.",
+        ),
+        "LoginRequest": (
+            "hw07-controller-plain-model",
+            "`LoginRequest` (Api/C.cs, line 2): not a DTO.",
+        ),
+    }
+    for index, (name, (tier, text)) in enumerate(expected.items()):
+        fired = tiers_fired(tmp_path / str(index), api(code_for(name)))
+        [found] = fired[tier]
+        assert text in found.message_en
+        assert "FromBody" not in found.message_en
+        assert found.message_he.startswith(f"`{name}` (Api/C.cs, שורה 2):")
+        assert found.evidence is not None and "[FromBody]" in found.evidence.quote
 
 
 @pytest.mark.parametrize(
