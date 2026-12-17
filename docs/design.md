@@ -236,7 +236,38 @@ Planned: `share_partner_hints` (see note), the grade once there is a formula, an
 
 Planned: `validate_findings`, `judge_findings`, `score`.
 
-**Level 3: assignment subgraph** (`build_assignment_graph`) – one node now, `deterministic_checks` (structure, custom, build and HTTP requirements). Later `llm_review → judge` for the code requirements.
+**Level 3: assignment subgraph** (`build_assignment_graph`) – one node now, `deterministic_checks` (structure, custom, build and HTTP requirements). Repository-structure and `wwwroot` client checks are also registered deterministic checks, selected by assignment YAML and executed through this same node; they are not separate LangGraph nodes. Later `llm_review → judge` for the code requirements.
+
+**Planned: layers and dependency-injection review (developer decisions, 2026-11-09).** The layers and dependency-injection tasks are HW02 and HW03 respectively. A future architecture review is to select a path independently for each repository. With no evidence that dependency injection (DI) has started, review the layers task; when DI has started, review DI instead. If DI is demonstrably incomplete or mixed, say so; a missing or broken underlying layer may be reported when it undermines DI. Uncertain evidence must not become a definite finding. The layers task requires separate projects; DI requires interfaces at the service and repository boundaries. Further detailed criteria, assignment selection and safe edits need developer approval, not inference from examples.
+
+The planned architecture round checks the latest fetched default-branch commit for all selected assignments, including HW01. The existing HW01-only round continues to use its current commit-selection policy. The selected SHA and the classification evidence must be visible to the reviewer. Architecture feedback must not be suppressed by HW01's rule against mentioning material not yet taught in HW01. The existing fixer and human publishing approval remain in place; until specific architecture edits are approved, use notes rather than automatic architecture changes. These are planned behaviors, not implemented functionality.
+
+The developer tentatively recalls separate API, entities, service and repository projects, and constructor injection through interfaces with ASP.NET Core DI registration; local examples should inform further review but cannot establish the lecturer's exact requirements. Do not treat these tentative details as approved failure criteria. An unclassifiable repo should be marked for human review rather than routed by guesswork. Prefer trustworthy local checks and a no-fixer, no-new-LLM-role pilot first; then compare fixer cost and quality on a small approved sample. Measure calls and usage, preserve valid caching and verification, and seek separate approval for new student-code transmission.
+
+**Approved implementation approach (developer, 2026-11-10).**
+- **Commit:** a round whose target is HW03 checks the latest commit, because HW03 has no `ends_when`.
+- **Path per repo:** chosen by assignment data, the same way `ends_when` works. An assignment may have `applies_when` / `skip_when`: a deterministic check evaluated for each repo.
+  - HW02 is skipped when DI has started, and HW03 applies only when it has.
+  - When the check can't tell, both are "not evaluated" with a reason, for the reviewer.
+- **What isn't needed:** a separate review-plan construct, a routing node or a storage migration for the route.
+- **The architecture checks** are registered deterministic checks with YAML params, like stages 15 and 17. They read the local evidence of stage 19 through `CheckInput`, as stage 17 reads git's tracked files.
+- **Stages:**
+  1. 19 fix: the evidence must work on real project shapes.
+  2. 20: `applies_when` / `skip_when`, `until: hw01` on `not-yet-taught`, the deterministic notes-only guard, and the evidence in `CheckInput`.
+  3. 21: the architecture checks and the HW02/HW03 data. The planner drafts it, the developer approves it.
+  4. 22: a pilot, with the fixer off first.
+- **Stage 16** (authoring) follows; it reuses existing checks.
+- **HW02/HW03 requirements (developer, 2026-11-10):**
+  - The planner drafts them from the developer's recollection and the local repos, and the developer approves each point. The lecturer's text isn't required first.
+  - HW02 requires four layer projects: API, entities, services and repositories. They're found by role, not by exact name, with references API → services → repositories and every project → entities.
+  - A missing layer or interface is `major`. `critical` stays for build failures.
+- **Authoring and judge order (developer, 2026-11-10, "plan D"):**
+  - Stage 16 (authoring, a separate graph) is built in parallel with stage 21.
+  - After the stage 22 pilot, 8b (LLM reviewer) and 9 (judge) come as one pair, never a reviewer without its judge. With them comes an automatic benchmark against the approved PRs.
+  - Until 8b, a `code` requirement is "not evaluated" (`awaiting_reviewer`).
+  - The developer approved sending student code to the reviewer role.
+  - There is no reference solution for now. The authoring dry run is skipped and flagged until the lecturer provides one.
+- **Publishing:** no PR is published to students until HW02 and HW03 run inside the graph. PRs are then based on each repo's latest commit, so students can pull them onto their current code.
 
 **Authoring graph** (`build_authoring_graph`, stage 16, ADR 0023) – separate from the round, served by Studio next to `round` and run from the command line: `load_intake → draft → validate`, back to `draft` with the validation's reasons while it fails and attempts remain, then `approval` (an interrupt, like the round's gate) → `write_approved`. Details in §8.
 
@@ -539,7 +570,7 @@ Every implementation stage ends with ruff, mypy and pytest (unit) passing cleanl
 
 ## 14. Implementation plan by stage
 
-The first phase has 17 implementation stages; 15 of them are required for the start of next week. Each stage runs on its own branch, goes through review, and is merged into `main` only after approval (the full working protocol is in the Planner & Reviewer Agent Guide).
+The original first phase had 17 implementation stages; subsequent approved work extends it. Each stage runs on its own branch, goes through review, and is merged into `main` only after approval (the full working protocol is in the Planner & Reviewer Agent Guide).
 
 | Stage | Topic | Main deliverables | Done when | Priority | Depends on |
 | --- | --- | --- | --- | --- | --- |
@@ -562,6 +593,8 @@ The first phase has 17 implementation stages; 15 of them are required for the st
 | 3f | Course profile and review rules (ADR 0023) | `course/`, `ReviewRule` and `CourseProfile` with their schemas, rule inheritance (`until`, `replaces`), every policy item moved out of code and prompts, PR sections as data | hw01's rendered prompts and PR text are unchanged (golden test), and no course policy is left in code | Must (before hw02) | 3, 14 |
 | 16 | Assignment authoring (ADR 0023) | Intake schema, role `author` and its prompt, authoring graph with validation, the reference-solution dry run, the preview, the report and the approval interrupt, `assignment new` / `approve`, draft status refused by rounds | A new assignment goes from `task.md` to approved files from the command line or Studio, with inferred items flagged | Must (before hw02) | 3f |
 | 15 | First real run | A round over real repos, calibrating requirements and prompts, bug fixes | A full round completes and results are checked manually | Must | 13a |
+| 17 | Repository structure and client-file checks | Registered deterministic checks for repository contents and hw01 `wwwroot` references/routes; YAML requirement data and synthetic tests | Structure and client findings flow through the existing assignment check node into reports | Must | 15, 3f |
+| 18 | Fixer reviews client files | File selection and comment styles as data; guarded client edits/notes; language-aware PR text; client prompt goldens and tests | Client files are safely considered by the fixer; C#-only goldens stay unchanged | Must before client-file fixes are proposed | 17, 3f |
 
 **Practical order:** 0 → 1 → 5a (early, because of the risk) → 2, 3, 4 → 6 → 5b → 7 → 8 → 9 → 10a → 11a → 13a, 14 if time allows → 15. Stages 3f and 16 come before the next assignment (hw02) is checked, and before 8b (LLM reviewer) and 9 (judge), so those read their rules from data from the start. Stage 12 is deferred (ADR 0017); LangGraph Studio is the UI until then. Stages 2, 3 and 4 are independent of each other and can be done in any order.
 

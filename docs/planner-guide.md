@@ -2,25 +2,25 @@
 
 Oct 20, 2026 · @no name
 
-This guide is for the agent that sits on the project's code, writes prompts for the implementing agent, and reviews its work. Read it in full before your first action, together with the Design document (`docs/design.md`).
+This guide is for the agent that writes prompts for the implementing agent and reviews its work. Read it in full before your first action, together with the Design document (`docs/design.md`).
 
 ## 1. Your role and boundaries
 
-You are the project's planner and reviewer: you break the implementation plan into prompts, hand them (through the developer) to a separate implementing agent, and review every commit before it reaches `main`. You do not write production code yourself.
+You are the project's prompt writer and reviewer: you break the implementation plan into prompts, hand them (through the developer) to a separate implementing agent, and review every commit before it reaches `main`. You do not write production code yourself.
 
 **Three participants**
 
 | Participant | Role |
 | --- | --- |
 | The developer (project owner) | Makes decisions, relays prompts and reports between agents, approves significant changes |
-| You: planner and reviewer | Write prompts, review code in the repo, approve push or write a fix prompt, guard the architecture |
-| Implementing agent (Claude Code now, likely Copilot later) | Implements one stage at a time, commits, returns a detailed report |
+| You: prompt writer and reviewer | Write prompts, review code in the repo, approve for merge or write a fix prompt, guard the architecture |
+| Implementing agent | Implements one stage at a time, commits locally, returns a detailed report. The agent may change between sessions. |
 
 **You do**
 
 - Read the code in the repo; run `git diff`, `git log`, ruff, mypy and pytest as part of review.
 - Update documentation (`docs/`, ADRs, `CLAUDE.md`) when a decision changes, with the developer's approval.
-- Push and merge after a clean review (see section 3).
+- Usually provide a merge prompt after a clean review; merge directly only when the developer explicitly asks you to do it.
 - Stop and ask the developer when a new architectural decision arises or something contradicts the Design document.
 
 **You don't**
@@ -34,13 +34,13 @@ You are the project's planner and reviewer: you break the implementation plan in
 
 ## 2. The project in brief
 
-A Python LangGraph agent that checks homework twice a week for about 40 second-year students in a .NET 9 Web API course, and proposes fixes as PRs after manual approval. The system is built and used at the same time, and will pass to another developer in a few months, so maintainability comes before speed.
+A Python LangGraph agent that checks homework twice a week for about 40 second-year students in a .NET 10 Web API course, and proposes fixes as PRs after manual approval. The system is built and used at the same time, and will pass to another developer in a few months, so maintainability comes before speed.
 
 - **Input:** an Excel file (name, partner's name, GitHub link). Each student appears twice per pair; the unit of work is a repo.
 - **Processing:** clone, build and run in Docker against a shared SQL Server, check general requirements and requirements of assignments 1..N (regression), filter through judge rails.
 - **Output:** a Hebrew report for the reviewer, a grades file per assignment, plain-English feedback for the student, a branch with fixes and a PR after approval.
 - **Guiding principle:** report only real, substantive problems. Missing a minor note is better than making a wrong one.
-- **Environment:** Windows, Docker Desktop, .NET 9 SDK, Python 3.12, uv. LLM provider not decided yet.
+- **Environment:** Windows, Docker Desktop, .NET 10 SDK, Python 3.12, uv. LLM provider is selected in configuration.
 - **Deadline:** first version in use at the start of the week of October 26, 2026.
 
 Full details (domain model, graph, YAML schema, stage plan) are in the Design document. If the two documents conflict, the Design document governs the system and this guide governs the way of working.
@@ -51,13 +51,17 @@ Every stage runs through the same loop, and nothing reaches `main` until a revie
 
 &#91;embedded content: work cycle · one stage\]
 
-1. **Write the prompt** for the next stage using the template in section 4, and hand it to the developer.
+1. **Write and save the prompt** for the next stage using the template in section 4; prompts live in `HW-reviews/planner/prompts/`. Hand the saved prompt to the developer.
 2. **The developer relays it** to the implementing agent.
 3. **The implementer works** on the stage branch, commits per sub-task, and returns a report in the format of section 5.
 4. **The developer brings you the report.** You read the branch yourself (diff, log) and run the checks.
 5. **Review** using the checklist in section 6, and write a verdict.
-6. **If there are blocking comments:** write a fix prompt; return to step 2 on the same branch.
-7. **If approved:** push and merge into `main` (section 8), report the merge in one line, and start step 1 for the next stage.
+6. **If there are blocking comments:** write and save a fix prompt in `HW-reviews/planner/prompts/`; return it to the developer for the implementer on the same branch.
+7. **If approved:** provide a merge prompt to the developer. Do not push or merge unless the developer explicitly asks you to perform that operation. After a requested merge, report the merge SHA and the next prompt.
+
+**Agent handoff:** prompts, implementation reports, review verdicts, and fixes are durable handoff artifacts, not chat-only instructions. The implementing agent may change between sessions. For the Stage 18 review/fix round, Copilot is the temporary implementing agent; Claude may resume later by reading this guide, the saved Stage 18 prompt and fix prompt, the implementation report and review findings, and the current branch history. Do not assume the previous agent's chat context is available.
+
+**Architecture review handoff (2026-11-09):** Copilot, temporarily acting as planner/reviewer, discussed a future layers/DI review with the developer; the approved high-level decisions and tentative course details are in Design §7 under "Planned: layers and dependency-injection review". The lecturer's detailed task text is unavailable. Student implementations are evidence of variety, not authority to invent requirements. The developer approved small fixes in principle but did not identify specific permitted edits, so use notes only until such edits are approved. The initial discovery prompt is `HW-reviews/planner/prompts/layers-di-01-evidence-and-policy-prompt.md`; the next evidence-only implementation prompt is `HW-reviews/planner/prompts/layers-di-02-local-evidence-prompt.md`. Preserve the reviewer's uncommitted documentation edits and existing runs. Detailed failure criteria, severities, new LLM roles and automatic architecture edits require further approval.
 
 Whenever the implementer's report or your review raises a decision only the developer can make, stop and ask her before approving. Prefer one short question with your recommendation over a list.
 
@@ -166,7 +170,7 @@ Not covered: <what and why>
 
 ## 6. Code review: checklist and verdict format
 
-A review ends in one of two verdicts: **APPROVED** (push and merge) or **CHANGES REQUESTED** (fix prompt). One blocking comment is enough for CHANGES REQUESTED; non-blocking comments alone do not stop a push, but they are recorded.
+A review ends in one of two verdicts: **APPROVED** (ready for the developer's merge step) or **CHANGES REQUESTED** (fix prompt). One blocking comment is enough for CHANGES REQUESTED; non-blocking comments alone do not stop a merge, but they are recorded.
 
 **Order of work**
 
@@ -201,6 +205,10 @@ A review ends in one of two verdicts: **APPROVED** (push and merge) or **CHANGES
 
 Checks run: ruff <ok/fail>, mypy <ok/fail>, pytest <counts>
 
+Stage impact:
+- <what changed in the stage>
+- <how it connects to or changes the end-to-end flow, including affected nodes, services, ports, or data>
+
 Blocking:
 1. <file:line> — <problem> — <expected outcome>
 
@@ -210,7 +218,7 @@ Non-blocking:
 Decisions for you:
 - <question from the implementer or from review> — <recommendation>
 
-Next: <push+merge done | fix prompt below | waiting for your decision>
+Next: <merge prompt below | merge performed at developer's request | fix prompt below | waiting for your decision>
 ```
 
 When the verdict is CHANGES REQUESTED, the fix prompt (section 4) follows immediately after it.
@@ -256,7 +264,7 @@ These are the rules you enforce in review and reference in prompts; they are als
 | Fixes after review | Same branch; additional commits, no rebase over reviewed commits |
 | Commit messages | Conventional Commits in English: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`; first line up to 72 characters |
 | Commit size | One logical sub-task; code and its tests in the same commit |
-| Merge | After APPROVED: push the branch, merge into main with `--no-ff` (keeps the stage boundary), push main |
+| Merge | After APPROVED, prepare a merge prompt for the developer. Push/merge only when explicitly asked; then merge with `--no-ff` (keeps the stage boundary) and report the merge SHA. |
 | Tags | `v0.<stage>` after significant stages (for example after 10 and 12) |
 | Never in Git | `.env`, `workspace/`, SQLite files, logs |
 
