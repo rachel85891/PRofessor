@@ -1,6 +1,6 @@
 # 0019. One node per assignment, generated from the assignment data
 
-- **Status:** Accepted
+- **Status:** Accepted; the sentence about `llm_review` and `judge` inside the assignment subgraph is amended by ADR 0025 (repo-level nodes)
 - **Date:** 2026-10-29
 
 ## Context
