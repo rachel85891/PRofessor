@@ -517,6 +517,20 @@ def test_the_never_mention_rules_are_in_effect_in_an_hw07_round_and_not_an_hw06_
     assert all(r.replaces is None for r in HW07.review_rules.rules)
 
 
+def test_the_note_rules_keep_the_fixer_notes_short_and_the_naming_note_honest() -> None:
+    use = next(r for r in HW07.review_rules.rules if r.id == "hw07-dto-use-note")
+    naming = next(r for r in COURSE.rules.rules if r.id == "naming")
+    use_text = " ".join(use.text.split())
+    naming_text = " ".join(naming.text.split())
+
+    assert "one note per type per file" in use_text
+    assert "the other actions of that file get no note" in use_text
+    assert "keeps the wording of this rule's example" in use_text
+    assert "only for a name that breaks the convention" in naming_text
+    assert "never for one that already follows it" in naming_text
+    assert "never mixed with another question" in naming_text
+
+
 # ---------------------------------------------------------------- 5. earlier items regress
 
 

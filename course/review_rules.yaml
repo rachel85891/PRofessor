@@ -105,7 +105,9 @@ rules:
       file still loads. The option is what makes the rename safe, never an alternative to
       renaming: write the note in the wording of this rule's example. Name the data file
       only as the student's code names it; if you aren't sure which file it is, write 'the
-      data file'.
+      data file'. A naming note is written only for a name that breaks the convention,
+      never for one that already follows it, and never mixed with another question (such
+      as whether a type needs to exist).
     example:
       file: Models/Product.cs
       find: "    public string name { get; set; }"
