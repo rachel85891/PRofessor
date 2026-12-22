@@ -1,6 +1,6 @@
 # 0009. Judge rails: deterministic validators, then an LLM judge, evidence required
 
-- **Status:** Accepted
+- **Status:** Accepted; extended by ADR 0025 (the judge may reword a finding, report edits, the judge diff)
 - **Date:** 2026-10-20
 
 ## Context
