@@ -6,12 +6,14 @@ rules:
   - fixer
   - judge
   kind: note_only
-  text: When a controller action takes or returns an entity or another type that is not a DTO, or an entity has no DTO of its own, add a
-    note above that action (above the entity class if it has no DTO), in the wording of this rule's example;
+  text: When a controller action takes or returns an entity or another type that is not a DTO, add a
+    note above that action, in the wording of this rule's example;
     never create a DTO, change a signature or write the mapping. Write one note per type per file,
     above the first action of that file that takes or returns it; the other actions of that file get
     no note. The note of an action that takes a type from the Entities project or a plain model keeps
-    the wording of this rule's example.
+    the wording of this rule's example. The note is written only above a controller action, never above a
+    class, a property or the top of a file; it states the DTO to use and never asks a question, and it never
+    mixes in a naming, existence or other topic.
   files:
   - .cs
   when_found:

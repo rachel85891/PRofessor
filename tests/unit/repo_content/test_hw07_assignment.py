@@ -526,6 +526,10 @@ def test_the_note_rules_keep_the_fixer_notes_short_and_the_naming_note_honest() 
     assert "one note per type per file" in use_text
     assert "the other actions of that file get no note" in use_text
     assert "keeps the wording of this rule's example" in use_text
+    assert "only above a controller action, never above a class" in use_text
+    assert "never asks a question" in use_text
+    assert "above the entity class" not in use_text
+    assert "has no DTO of its own" not in use_text
     assert "only for a name that breaks the convention" in naming_text
     assert "never for one that already follows it" in naming_text
     assert "never mixed with another question" in naming_text
