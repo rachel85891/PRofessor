@@ -169,7 +169,10 @@ The unit of work is a repo, not a student; a pair is a group of two separate rep
 | Severity | critical / major / minor | minor does not lower the grade in v1 |
 | Evidence | file\_path, line\_start, line\_end, quote | Required for every code finding |
 | Finding | id, requirement\_id, assignment\_id, severity, message\_he, message\_en, evidence, source (deterministic/llm), confidence |  |
-| JudgedFinding | finding, verdict (accepted/rejected), reason | Rejected findings are kept for calibration |
+| JudgedFinding | finding, verdict (accepted/rejected), reason, adjusted severity, optional edited message | Rejected findings are kept for calibration; the original finding is never overwritten (ADR 0025) |
+| ReviewerReply | candidates (requirement id, severity, message, evidence, confidence), checked (requirement ids) | The reviewer's structured output; a candidate without evidence cannot be built (ADR 0025) |
+| JudgeReply | per candidate: verdict, reason, adjusted severity, edited message | The judge's structured output (ADR 0025) |
+| ReportEdit | repo_run_id, finding_id, action (remove / restore / set_severity / reword / undo), before, after, note, actor, created_at | Append-only; reports show the effective findings (ADR 0025) |
 | ExecutionResult | build\_status, run\_status, failure\_kind, logs\_excerpt, probe\_results | failure\_kind separates student issues from environment issues |
 | RepoRunResult | repo, commit\_sha, results per assignment, judged\_findings, score, status |  |
 | FixProposal | repo, branch\_name, base\_sha, head\_sha, local\_repo\_dir, pr\_title, pr\_body, patches, diff, verified, status | pending\_review → approved → published, or rejected; a failed publish goes back to pending\_review |
@@ -234,9 +237,40 @@ Planned: `share_partner_hints` (see note), the grade once there is a formula, an
 
 **Fixer subgraph** (`build_fix_graph`, ADR 0021): `prepare_branch → plan_edits → apply_edits → self_review → verify`, then back to `plan_edits` while edits were rejected or verification failed and attempts remain (`fixer.max_attempts`), else `fall_back` (failing fixes become their fallback notes, then `verify` once more) or `write_pr_text → propose`. Each node calls `FixService` and is guarded; a fixer failure is a round error for that repo and never stops the round. The LLM nodes have a `RetryPolicy` for unparseable replies and a `CachePolicy` (a `SqliteCache` in `workspace/fixer_cache.sqlite`); every node sends a custom stream event with its step and attempt.
 
-Planned: `validate_findings`, `judge_findings`, `score`.
+Planned (ADR 0025): after the `assignment_<id>` nodes and before `record_repo`, `review_repo` (one reviewer call per repo for the `code` requirements still awaiting the reviewer; it lists the requirements it checked, so silence is not a pass), `validate_findings` (deterministic validators: the evidence exists, the quote matches, the requirement is in scope, no duplicate; allowed alternatives written as text go into the judge's prompt; rejections are kept as judged findings with the reason) and `judge_findings` (one judge call per repo; it accepts or rejects, may only lower a severity, and may reword). Accepted findings join the assignment results, so the report, the counts and the fixer read one list. Off by default (`judge_rails.enabled`, which needs `llm.student_code_approved`). `score` stays planned.
 
-**Level 3: assignment subgraph** (`build_assignment_graph`) – one node now, `deterministic_checks` (structure, custom, build and HTTP requirements). Later `llm_review → judge` for the code requirements.
+**Level 3: assignment subgraph** (`build_assignment_graph`) – one node now, `deterministic_checks` (structure, custom, build and HTTP requirements). Repository-structure and `wwwroot` client checks are also registered deterministic checks, selected by assignment YAML and executed through this same node; they are not separate LangGraph nodes. The reviewer and the judge are repo-level nodes, not assignment nodes (ADR 0025).
+
+**Planned: layers and dependency-injection review (developer decisions, 2026-11-09).** The layers and dependency-injection tasks are HW02 and HW03 respectively. A future architecture review is to select a path independently for each repository. With no evidence that dependency injection (DI) has started, review the layers task; when DI has started, review DI instead. If DI is demonstrably incomplete or mixed, say so; a missing or broken underlying layer may be reported when it undermines DI. Uncertain evidence must not become a definite finding. The layers task requires separate projects; DI requires interfaces at the service and repository boundaries. Further detailed criteria, assignment selection and safe edits need developer approval, not inference from examples.
+
+The planned architecture round checks the latest fetched default-branch commit for all selected assignments, including HW01. The existing HW01-only round continues to use its current commit-selection policy. The selected SHA and the classification evidence must be visible to the reviewer. Architecture feedback must not be suppressed by HW01's rule against mentioning material not yet taught in HW01. The existing fixer and human publishing approval remain in place; until specific architecture edits are approved, use notes rather than automatic architecture changes. These are planned behaviors, not implemented functionality.
+
+The developer tentatively recalls separate API, entities, service and repository projects, and constructor injection through interfaces with ASP.NET Core DI registration; local examples should inform further review but cannot establish the lecturer's exact requirements. Do not treat these tentative details as approved failure criteria. An unclassifiable repo should be marked for human review rather than routed by guesswork. Prefer trustworthy local checks and a no-fixer, no-new-LLM-role pilot first; then compare fixer cost and quality on a small approved sample. Measure calls and usage, preserve valid caching and verification, and seek separate approval for new student-code transmission.
+
+**Approved implementation approach (developer, 2026-11-10).**
+- **Commit:** a round whose target is HW03 checks the latest commit, because HW03 has no `ends_when`.
+- **Path per repo:** chosen by assignment data, the same way `ends_when` works. An assignment may have `applies_when` / `skip_when`: a deterministic check evaluated for each repo.
+  - HW02 is skipped when DI has started, and HW03 applies only when it has.
+  - When the check can't tell, both are "not evaluated" with a reason, for the reviewer.
+- **What isn't needed:** a separate review-plan construct, a routing node or a storage migration for the route.
+- **The architecture checks** are registered deterministic checks with YAML params, like stages 15 and 17. They read the local evidence of stage 19 through `CheckInput`, as stage 17 reads git's tracked files.
+- **Stages:**
+  1. 19 fix: the evidence must work on real project shapes.
+  2. 20: `applies_when` / `skip_when`, `until: hw01` on `not-yet-taught`, the deterministic notes-only guard, and the evidence in `CheckInput`.
+  3. 21: the architecture checks and the HW02/HW03 data. The planner drafts it, the developer approves it.
+  4. 22: a pilot, with the fixer off first.
+- **Stage 16** (authoring) follows; it reuses existing checks.
+- **HW02/HW03 requirements (developer, 2026-11-10):**
+  - The planner drafts them from the developer's recollection and the local repos, and the developer approves each point. The lecturer's text isn't required first.
+  - HW02 requires four layer projects: API, entities, services and repositories. They're found by role, not by exact name, with references API → services → repositories and every project → entities.
+  - A missing layer or interface is `major`. `critical` stays for build failures.
+- **Authoring and judge order (developer, 2026-11-10, "plan D"):**
+  - Stage 16 (authoring, a separate graph) is built in parallel with stage 21.
+  - After the stage 22 pilot, 8b (LLM reviewer) and 9 (judge) come as one pair, never a reviewer without its judge. With them comes an automatic benchmark against the approved PRs.
+  - Until 8b, a `code` requirement is "not evaluated" (`awaiting_reviewer`).
+  - The developer approved sending student code to the reviewer role.
+  - There is no reference solution for now. The authoring dry run is skipped and flagged until the lecturer provides one.
+- **Publishing:** no PR is published to students until HW02 and HW03 run inside the graph. PRs are then based on each repo's latest commit, so students can pull them onto their current code.
 
 **Authoring graph** (`build_authoring_graph`, stage 16, ADR 0023) – separate from the round, served by Studio next to `round` and run from the command line: `load_intake → draft → validate`, back to `draft` with the validation's reasons while it fails and attempts remain, then `approval` (an interrupt, like the round's gate) → `write_approved`. Details in §8.
 
@@ -397,6 +431,8 @@ The provider and the role → model mapping live in configuration (`llm.provider
 - **`openrouter`** (ADR 0020): any OpenAI-compatible endpoint. OpenRouter for development, with provider routing `data_collection: deny`, so no provider that may train on the data is used.
 - **`copilot`** (ADR 0022): the developer's GitHub Copilot seat through the GitHub Copilot SDK. GitHub Models was retired on 2026-07-30. The Copilot runtime is an agent, so every session has no tools, no MCP servers and no permissions, and runs in an empty temporary directory. Each call's session is deleted afterwards, and every prompt counts toward the seat's premium requests.
 
+A role may use its own provider: `llm.role_providers` maps a role to `openrouter` or `copilot`, and a role that is not listed uses `llm.provider` (ADR 0026). The roles that send student code (`llm.student_code_roles`) may only use a provider in `llm.student_code_providers` (default: the Copilot seat), so moving student code to another provider is a deliberate edit. A provider is started only if some role uses it.
+
 `python -m hw_checker llm-check` prints the provider and checks the login or key, the models and the network with synthetic text. No student code or names are sent to an LLM until the lecturer approves it.
 
 **Prompt rules**
@@ -422,6 +458,8 @@ The provider and the role → model mapping live in configuration (`llm.provider
    - Output: accepted/rejected + reason + adjusted severity (it may only lower severity, never raise it).
 
 Every rejected finding is stored with its rejection reason and shown, collapsed, on the review screen, so requirements and prompts can be calibrated over time.
+
+**Report edits (ADR 0025).** The judge may also reword a finding (`edited_message`), never raising a severity. The developer may edit findings (remove, restore, change the severity, reword, undo); every edit is saved with who, when and why, the original is always kept, and reports read the effective findings. The judge's work is shown automatically as a before and after diff (a section in each repo report and a round file `judge_diff.md`: rejected by the validators and by the judge with reasons, lowered, reworded, accepted unchanged, and the round's rates). If the judge fails, the candidates are listed as "not judged", never accepted.
 
 **AI-use signals (next phase)**
 
@@ -539,7 +577,7 @@ Every implementation stage ends with ruff, mypy and pytest (unit) passing cleanl
 
 ## 14. Implementation plan by stage
 
-The first phase has 17 implementation stages; 15 of them are required for the start of next week. Each stage runs on its own branch, goes through review, and is merged into `main` only after approval (the full working protocol is in the Planner & Reviewer Agent Guide).
+The original first phase had 17 implementation stages; subsequent approved work extends it. Each stage runs on its own branch, goes through review, and is merged into `main` only after approval (the full working protocol is in the Planner & Reviewer Agent Guide).
 
 | Stage | Topic | Main deliverables | Done when | Priority | Depends on |
 | --- | --- | --- | --- | --- | --- |
@@ -562,8 +600,17 @@ The first phase has 17 implementation stages; 15 of them are required for the st
 | 3f | Course profile and review rules (ADR 0023) | `course/`, `ReviewRule` and `CourseProfile` with their schemas, rule inheritance (`until`, `replaces`), every policy item moved out of code and prompts, PR sections as data | hw01's rendered prompts and PR text are unchanged (golden test), and no course policy is left in code | Must (before hw02) | 3, 14 |
 | 16 | Assignment authoring (ADR 0023) | Intake schema, role `author` and its prompt, authoring graph with validation, the reference-solution dry run, the preview, the report and the approval interrupt, `assignment new` / `approve`, draft status refused by rounds | A new assignment goes from `task.md` to approved files from the command line or Studio, with inferred items flagged | Must (before hw02) | 3f |
 | 15 | First real run | A round over real repos, calibrating requirements and prompts, bug fixes | A full round completes and results are checked manually | Must | 13a |
+| 17 | Repository structure and client-file checks | Registered deterministic checks for repository contents and hw01 `wwwroot` references/routes; YAML requirement data and synthetic tests | Structure and client findings flow through the existing assignment check node into reports | Must | 15, 3f |
+| 18 | Fixer reviews client files | File selection and comment styles as data; guarded client edits/notes; language-aware PR text; client prompt goldens and tests | Client files are safely considered by the fixer; C#-only goldens stay unchanged | Must before client-file fixes are proposed | 17, 3f |
+| J0 | Judge rails: domain and storage (ADR 0025) | `review.py` models, `edited_message`, optional `message_he`, `report_edits` table, repository, fake, contract test | Storage ready | Must | - |
+| J1 | Judge rails: validators | The `judge/` package, pure and deterministic | Validators run on any finding in tests | Must | - |
+| J2 | Judge rails: reviewer | Settings, file selection, prompt, `ReviewService`, `review_repo` node, shared student-file helper | `code` requirements get candidates; off by default | Must | J1 |
+| J3 | Judge rails: judge and diff | Judge prompt and service, validation service, merge, nodes, report changes, the judge diff | The pair runs in a round behind the flag | Must | J0, J2 |
+| J4 | Report editing | `ReportEditService`, `report` CLI commands | Reports can be edited from the command line | Must | J0, J3 |
+| J5 | Judge rails: cache | Cache by commit sha, requirement hash, prompt version and models | An unchanged repo costs no LLM call | Should | J3 |
+| R1 | LLM routing per role (ADR 0026) | `llm.role_providers`, the student-code provider guard, `RoutingLLMClient`, `llm-check` per role | Reviewer and judge can run on one provider and the fixer on another | Must | - |
 
-**Practical order:** 0 → 1 → 5a (early, because of the risk) → 2, 3, 4 → 6 → 5b → 7 → 8 → 9 → 10a → 11a → 13a, 14 if time allows → 15. Stages 3f and 16 come before the next assignment (hw02) is checked, and before 8b (LLM reviewer) and 9 (judge), so those read their rules from data from the start. Stage 12 is deferred (ADR 0017); LangGraph Studio is the UI until then. Stages 2, 3 and 4 are independent of each other and can be done in any order.
+**Practical order:** 0 → 1 → 5a (early, because of the risk) → 2, 3, 4 → 6 → 5b → 7 → 8 → 9 → 10a → 11a → 13a, 14 if time allows → 15. Stages 3f and 16 come before the next assignment (hw02) is checked, and before 8b (LLM reviewer) and 9 (judge), so those read their rules from data from the start. Stage 12 is deferred (ADR 0017); LangGraph Studio is the UI until then. Stages J0 to J5 replace 8b and 9 (ADR 0025), and R1 (ADR 0026) can run in parallel with them. Stages 2, 3 and 4 are independent of each other and can be done in any order.
 
 **Definition of done for every stage**
 
