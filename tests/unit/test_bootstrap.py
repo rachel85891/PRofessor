@@ -195,7 +195,7 @@ def test_the_fixer_cache_lives_in_the_workspace_only_when_the_fixer_is_on(tmp_pa
     on = Settings(
         workspace_dir=tmp_path,
         fixer=FixerSettings(enabled=True),
-        llm=LlmSettings(student_code_approved=True),
+        llm=LlmSettings(provider="copilot", student_code_approved=True),
     )
 
     assert bootstrap.fixer_cache(off) is None

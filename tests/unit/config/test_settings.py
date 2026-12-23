@@ -456,7 +456,10 @@ def test_enabling_the_fixer_without_the_lecturers_approval_stops_startup(tmp_pat
 
 
 def test_the_fixer_runs_once_student_code_is_approved(tmp_path: Path) -> None:
-    settings = _load(tmp_path, "fixer:\n  enabled: true\nllm:\n  student_code_approved: true\n")
+    settings = _load(
+        tmp_path,
+        "fixer:\n  enabled: true\nllm:\n  provider: copilot\n  student_code_approved: true\n",
+    )
 
     assert settings.fixer.enabled and settings.llm.student_code_approved
 
