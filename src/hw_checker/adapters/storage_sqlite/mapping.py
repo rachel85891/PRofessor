@@ -175,6 +175,7 @@ def judged_rows(repo_run_id: str, findings: Sequence[JudgedFinding]) -> list[Jud
             verdict=judged.verdict.value,
             reason=judged.reason,
             adjusted_severity=judged.adjusted_severity.value,
+            edited_message=judged.edited_message,
             **_finding_columns(judged.finding, position),
         )
         for position, judged in enumerate(findings)
@@ -202,6 +203,7 @@ def judged_from_row(row: JudgedFindingRow) -> JudgedFinding:
         verdict=Verdict(row.verdict),
         reason=row.reason,
         adjusted_severity=Severity(row.adjusted_severity),
+        edited_message=row.edited_message,
     )
 
 

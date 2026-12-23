@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from hw_checker.domain import FindingSource, JudgedFinding, Severity, Verdict
+from hw_checker.domain import Finding, FindingSource, JudgedFinding, Severity, Verdict
 from tests.unit.domain import builders
 
 
@@ -67,6 +67,67 @@ def test_finding_rejects_confidence_out_of_range(confidence: float) -> None:
 def test_finding_rejects_blank_messages(field: str) -> None:
     with pytest.raises(ValidationError):
         builders.finding(**{field: " "})
+
+
+def test_finding_message_he_is_optional() -> None:
+    assert builders.finding(message_he=None).message_he is None
+
+
+def test_finding_without_message_he_key_builds_with_none() -> None:
+    values = builders.finding().model_dump()
+    del values["message_he"]
+
+    assert Finding.model_validate(values).message_he is None
+
+
+def test_finding_keeps_message_he_when_given() -> None:
+    assert builders.finding().message_he == "הפעולה מחזירה 200 עם null"
+
+
+def test_finding_still_requires_message_en() -> None:
+    values = builders.finding().model_dump()
+    del values["message_en"]
+
+    with pytest.raises(ValidationError):
+        Finding.model_validate(values)
+
+
+def test_judged_finding_edited_message_defaults_to_none() -> None:
+    judged = JudgedFinding(finding=builders.finding(), verdict=Verdict.ACCEPTED, reason="Correct")
+
+    assert judged.edited_message is None
+
+
+def test_judged_finding_carries_an_edited_message() -> None:
+    judged = JudgedFinding(
+        finding=builders.finding(),
+        verdict=Verdict.ACCEPTED,
+        reason="Clearer",
+        edited_message="The action returns 200 with a null body.",
+    )
+
+    assert judged.edited_message == "The action returns 200 with a null body."
+
+
+def test_judged_finding_rejects_blank_edited_message() -> None:
+    with pytest.raises(ValidationError):
+        JudgedFinding(
+            finding=builders.finding(),
+            verdict=Verdict.ACCEPTED,
+            reason="Clearer",
+            edited_message=" ",
+        )
+
+
+def test_judged_finding_with_edited_message_still_refuses_a_raised_severity() -> None:
+    with pytest.raises(ValidationError, match="must not be higher"):
+        JudgedFinding(
+            finding=builders.finding(severity=Severity.MINOR),
+            verdict=Verdict.ACCEPTED,
+            reason="Serious",
+            adjusted_severity=Severity.MAJOR,
+            edited_message="Reworded",
+        )
 
 
 def test_judged_finding_defaults_adjusted_severity_to_finding_severity() -> None:

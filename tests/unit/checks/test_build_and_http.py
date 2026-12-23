@@ -224,7 +224,7 @@ def test_startup_crash_finding_names_the_exception_line_with_evidence(tmp_path: 
         "The project builds but crashes on startup. The exception: Unhandled exception. "
         "System.InvalidOperationException: Unable to resolve service for type 'IProductService'."
     )
-    assert "System.InvalidOperationException" in finding.message_he
+    assert "System.InvalidOperationException" in (finding.message_he or "")
     assert finding.severity is Severity.CRITICAL
     assert finding.evidence is not None
     assert (finding.evidence.file_path, finding.evidence.line_start) == ("Program.cs", 2)
@@ -376,7 +376,7 @@ def test_one_failing_probe_gives_one_finding() -> None:
         "HTTP requests that did not return the expected status:\n"
         "GET /api/products/999: expected 404 or 204, got 200"
     )
-    assert "GET /api/products/999: צפוי 404 או 204, התקבל 200" in finding.message_he
+    assert "GET /api/products/999: צפוי 404 או 204, התקבל 200" in (finding.message_he or "")
     assert finding.evidence is None
 
 
@@ -676,7 +676,7 @@ def test_a_list_of_plain_values_is_named_as_template_code() -> None:
         "GET /api/users: the list returns plain values (such as text) instead of objects; "
         "this is probably still the project template's code"
     )
-    assert "תבנית הפרויקט" in finding.message_he
+    assert "תבנית הפרויקט" in (finding.message_he or "")
 
 
 @pytest.mark.parametrize(
@@ -725,7 +725,7 @@ def test_missing_values_are_named() -> None:
     assert finding.message_en.endswith(
         'GET /api/users/3: the response does not contain "probe.user@example.com"'
     )
-    assert '"probe.user@example.com"' in finding.message_he
+    assert '"probe.user@example.com"' in (finding.message_he or "")
 
 
 @pytest.mark.parametrize(

@@ -361,7 +361,7 @@ def test_each_tier_finding_names_the_type_and_not_the_signature(tmp_path: Path) 
         [found] = fired[tier]
         assert text in found.message_en
         assert "FromBody" not in found.message_en
-        assert found.message_he.startswith(f"`{name}` (Api/C.cs, שורה 2):")
+        assert (found.message_he or "").startswith(f"`{name}` (Api/C.cs, שורה 2):")
         assert found.evidence is not None and "[FromBody]" in found.evidence.quote
 
 

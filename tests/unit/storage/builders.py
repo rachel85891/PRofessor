@@ -71,13 +71,19 @@ def repo_target(owner: str) -> RepoTarget:
     )
 
 
-def finding(finding_id: str, severity: Severity = Severity.MAJOR, *, llm: bool = True) -> Finding:
+def finding(
+    finding_id: str,
+    severity: Severity = Severity.MAJOR,
+    *,
+    llm: bool = True,
+    message_he: str | None = HEBREW_MESSAGE,
+) -> Finding:
     return Finding(
         id=finding_id,
         requirement_id="hw01-r2",
         assignment_id="hw01",
         severity=severity,
-        message_he=HEBREW_MESSAGE,
+        message_he=message_he,
         message_en="The action returns 200 with null instead of 404.",
         evidence=Evidence(
             file_path="Controllers/ProductsController.cs",
@@ -260,12 +266,16 @@ def judged(
     verdict: Verdict,
     adjusted: Severity | None = None,
     severity: Severity = Severity.MAJOR,
+    *,
+    edited_message: str | None = None,
+    message_he: str | None = HEBREW_MESSAGE,
 ) -> JudgedFinding:
     return JudgedFinding(
-        finding=finding(finding_id, severity),
+        finding=finding(finding_id, severity, message_he=message_he),
         verdict=verdict,
         reason="מקובל לפי הדרישה" if verdict is Verdict.ACCEPTED else "Allowed alternative",
         adjusted_severity=adjusted or severity,
+        edited_message=edited_message,
     )
 
 

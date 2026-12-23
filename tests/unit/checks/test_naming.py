@@ -186,7 +186,7 @@ def test_one_property_violation_quotes_it_with_evidence(tmp_path: Path) -> None:
         "In C#, public properties are written in PascalCase. "
         "For example: email → Email (Models/User.cs, line 5). Total: 1."
     )
-    assert "email → Email (Models/User.cs, שורה 5)" in finding.message_he
+    assert "email → Email (Models/User.cs, שורה 5)" in (finding.message_he or "")
     assert finding.severity is Severity.MINOR
     assert finding.evidence is not None
     assert (finding.evidence.file_path, finding.evidence.line_start) == ("Models/User.cs", 5)

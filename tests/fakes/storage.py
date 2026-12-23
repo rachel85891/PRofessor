@@ -8,6 +8,7 @@ from hw_checker.domain import (
     JudgedFinding,
     ProposalStatus,
     PublishRecord,
+    ReportEdit,
     RepoRunResult,
     ReviewDecision,
     Run,
@@ -26,6 +27,7 @@ class _Store:
     proposals: dict[str, FixProposal] = field(default_factory=dict)
     decisions: dict[str, list[ReviewDecision]] = field(default_factory=dict)
     publish_log: dict[str, list[PublishRecord]] = field(default_factory=dict)
+    report_edits: dict[str, list[ReportEdit]] = field(default_factory=dict)
 
     def require_repo_run(self, repo_run_id: str) -> None:
         if repo_run_id not in self.repo_runs:
@@ -150,11 +152,34 @@ class FakeProposalRepository:
             return tuple(self._store.publish_log.get(repo_run_id, []))
 
 
+class FakeReportEditRepository:
+    """In-memory `ReportEditRepository`; edits are only ever added."""
+
+    def __init__(self, store: _Store) -> None:
+        self._store = store
+
+    def save(self, edit: ReportEdit) -> None:
+        with self._store.lock:
+            self._store.require_repo_run(edit.repo_run_id)
+            if any(
+                saved.edit_id == edit.edit_id
+                for saved_edits in self._store.report_edits.values()
+                for saved in saved_edits
+            ):
+                raise StorageError(f"report edit {edit.edit_id!r} is already stored")
+            self._store.report_edits.setdefault(edit.repo_run_id, []).append(edit)
+
+    def list_for_repo_run(self, repo_run_id: str) -> tuple[ReportEdit, ...]:
+        with self._store.lock:
+            return tuple(self._store.report_edits.get(repo_run_id, []))
+
+
 class InMemoryStorage:
-    """The three fake repositories over one shared in-memory store."""
+    """The fake repositories over one shared in-memory store."""
 
     def __init__(self) -> None:
         store = _Store()
         self.runs = FakeRunRepository(store)
         self.findings = FakeFindingRepository(store)
         self.proposals = FakeProposalRepository(store)
+        self.report_edits = FakeReportEditRepository(store)

@@ -15,7 +15,12 @@ from hw_checker.ports.llm import LLMClient
 from hw_checker.ports.reporting import ReportWriter, StatusWriter
 from hw_checker.ports.roster import RosterReader
 from hw_checker.ports.source_files import SourceFiles
-from hw_checker.ports.storage import FindingRepository, ProposalRepository, RunRepository
+from hw_checker.ports.storage import (
+    FindingRepository,
+    ProposalRepository,
+    ReportEditRepository,
+    RunRepository,
+)
 from hw_checker.ports.templates import TextTemplates
 
 __all__ = [
@@ -31,6 +36,7 @@ __all__ = [
     "GitClient",
     "LLMClient",
     "ProposalRepository",
+    "ReportEditRepository",
     "ReportWriter",
     "RequirementChecker",
     "RosterReader",

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from hw_checker.adapters.storage_sqlite import mapping
 from hw_checker.adapters.storage_sqlite.database import Database
+from hw_checker.adapters.storage_sqlite.report_edit_repository import SqlReportEditRepository
 from hw_checker.adapters.storage_sqlite.schema import (
     FindingRow,
     JudgedFindingRow,
@@ -260,13 +261,14 @@ class SqlProposalRepository:
 
 
 class SqlStorage:
-    """The three SQL repositories over one database (one engine per process)."""
+    """The SQL repositories over one database (one engine per process)."""
 
     def __init__(self, database_url: str) -> None:
         self.database = Database(database_url)
         self.runs = SqlRunRepository(self.database)
         self.findings = SqlFindingRepository(self.database)
         self.proposals = SqlProposalRepository(self.database)
+        self.report_edits = SqlReportEditRepository(self.database)
 
     def close(self) -> None:
         """Close every pooled connection."""

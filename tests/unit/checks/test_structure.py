@@ -67,7 +67,7 @@ def test_file_missing_gives_one_deterministic_finding(repo: Path) -> None:
     assert finding.evidence is None
     assert (finding.requirement_id, finding.assignment_id) == ("hw01-r1", "hw01")
     assert finding.message_en == "No file matching **/Services/*.cs was found in the repository."
-    assert "**/Services/*.cs" in finding.message_he
+    assert "**/Services/*.cs" in (finding.message_he or "")
 
 
 def test_min_count_counts_matching_files(repo: Path) -> None:
