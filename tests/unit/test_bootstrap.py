@@ -14,9 +14,11 @@ from hw_checker.adapters.git_local import LocalGitClient
 from hw_checker.adapters.github_api import GitHubCodeHost
 from hw_checker.adapters.llm_copilot_sdk import CopilotSdkLLMClient
 from hw_checker.adapters.llm_openai_compatible import OpenAICompatibleLLMClient
+from hw_checker.adapters.llm_routing import RoutingLLMClient
 from hw_checker.cli import LlmCheckReply
 from hw_checker.config.errors import ConfigurationError
 from hw_checker.config.settings import (
+    LLM_ROLES,
     REPO_ROOT,
     CopilotSettings,
     DatabaseSettings,
@@ -195,7 +197,7 @@ def test_the_fixer_cache_lives_in_the_workspace_only_when_the_fixer_is_on(tmp_pa
     on = Settings(
         workspace_dir=tmp_path,
         fixer=FixerSettings(enabled=True),
-        llm=LlmSettings(student_code_approved=True),
+        llm=LlmSettings(provider="copilot", student_code_approved=True),
     )
 
     assert bootstrap.fixer_cache(off) is None
@@ -698,3 +700,171 @@ def test_remove_round_leftovers_gives_this_process_lock_back(
 class FakeSweeper:
     def sweep_database_leftovers(self) -> int:
         return 0
+
+
+def _mixed_llm(**values: Any) -> LlmSettings:
+    return LlmSettings(
+        provider="copilot",
+        role_providers={"reviewer": "openrouter", "judge": "openrouter"},
+        **values,
+    )
+
+
+@pytest.fixture
+def copilot_closes(monkeypatch: pytest.MonkeyPatch) -> list[CopilotSdkLLMClient]:
+    closed: list[CopilotSdkLLMClient] = []
+    monkeypatch.setattr(CopilotSdkLLMClient, "close", lambda self: closed.append(self))
+    return closed
+
+
+def test_mixed_routing_opens_both_providers_behind_a_routing_client(
+    copilot_closes: list[CopilotSdkLLMClient],
+) -> None:
+    settings = Settings(llm=_mixed_llm(api_key=SecretStr(FAKE_KEY)))
+
+    with bootstrap.open_llm_client(settings) as client:
+        assert isinstance(client, RoutingLLMClient)
+        assert copilot_closes == []
+
+    assert len(copilot_closes) == 1
+
+
+def test_every_provider_is_closed_when_the_block_fails(
+    copilot_closes: list[CopilotSdkLLMClient],
+) -> None:
+    settings = Settings(llm=_mixed_llm(api_key=SecretStr(FAKE_KEY)))
+
+    with pytest.raises(LLMError), bootstrap.open_llm_client(settings):
+        raise LLMError("a role failed")
+
+    assert len(copilot_closes) == 1
+
+
+def test_a_failure_while_opening_a_provider_closes_the_ones_already_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[str] = []
+
+    @contextmanager
+    def open_provider(settings: Settings, provider: str) -> Iterator[LLMClient]:
+        if provider == "copilot":
+            raise LLMError("the Copilot CLI did not start")
+        try:
+            yield FakeLLMClient()
+        finally:
+            closed.append(provider)
+
+    monkeypatch.setattr(bootstrap, "_open_provider_client", open_provider)
+
+    with (
+        pytest.raises(LLMError, match="did not start"),
+        bootstrap.open_llm_client(Settings(llm=_mixed_llm())),
+    ):
+        pytest.fail("the block must not run")
+
+    assert closed == ["openrouter"]
+
+
+def test_only_the_providers_in_use_are_opened(
+    copilot_closes: list[CopilotSdkLLMClient],
+) -> None:
+    llm = LlmSettings(
+        provider="copilot",
+        role_providers={role: "openrouter" for role in LLM_ROLES},
+        api_key=SecretStr(FAKE_KEY),
+    )
+
+    with bootstrap.open_llm_client(Settings(llm=llm)) as client:
+        assert isinstance(client, OpenAICompatibleLLMClient)
+
+    assert copilot_closes == []
+
+
+def test_a_routed_openrouter_role_without_a_key_fails_before_copilot_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[str] = []
+    real = bootstrap._open_provider_client
+
+    @contextmanager
+    def spy(settings: Settings, provider: str) -> Iterator[LLMClient]:
+        opened.append(provider)
+        with real(settings, provider) as client:  # type: ignore[arg-type]
+            yield client
+
+    monkeypatch.setattr(bootstrap, "_open_provider_client", spy)
+
+    with (
+        pytest.raises(ConfigurationError, match="HW_CHECKER_LLM__API_KEY"),
+        bootstrap.open_llm_client(Settings(llm=_mixed_llm())),
+    ):
+        pytest.fail("the block must not run")
+
+    assert opened == ["openrouter"]
+
+
+def test_the_fixer_needs_the_key_when_a_routed_role_uses_openrouter(
+    counting: type[CountingClient],
+) -> None:
+    settings = Settings(
+        fixer=FixerSettings(enabled=True),
+        llm=_mixed_llm(
+            student_code_approved=True, student_code_providers=("copilot", "openrouter")
+        ),
+    )
+
+    with (
+        pytest.raises(ConfigurationError, match="HW_CHECKER_LLM__API_KEY"),
+        bootstrap.open_fixer_llm(settings),
+    ):
+        pytest.fail("the block must not run")
+
+
+def test_the_fixer_needs_no_key_when_no_role_uses_openrouter(
+    counting: type[CountingClient],
+) -> None:
+    with bootstrap.open_fixer_llm(FIXER_ON) as client:
+        assert client is not None
+
+
+def test_the_lazy_client_starts_nothing_before_its_first_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[str] = []
+
+    @contextmanager
+    def open_provider(settings: Settings, provider: str) -> Iterator[LLMClient]:
+        opened.append(provider)
+        yield FakeLLMClient({"fixer": [Pong(answer="a")], "judge": [Pong(answer="b")]})
+
+    monkeypatch.setattr(bootstrap, "_open_provider_client", open_provider)
+    settings = Settings(llm=_mixed_llm())
+    lazy = bootstrap.LazyLLMClient(settings)
+
+    assert opened == []
+    assert lazy.complete("fixer", "p", Pong).answer == "a"
+    assert lazy.complete("judge", "p", Pong).answer == "b"
+    assert sorted(opened) == ["copilot", "openrouter"]
+    lazy.close()
+
+
+def test_the_student_code_lists_do_not_change_the_fixer_cache_salt() -> None:
+    assert _salt_with(student_code_providers=("copilot", "openrouter")) == _salt_with()
+    assert _salt_with(role_providers={"judge": "openrouter"}) != _salt_with()
+
+
+# The salt of the default settings as computed on origin/main 408a817, before
+# `llm.role_providers` existed, so a setup with no routing keeps its fixer cache. A settings
+# change that is meant to change the salt must update this value.
+DEFAULT_FIXER_CACHE_SALT = (
+    "f16b176c559cfdf76701ecae2c7ecf6d606088b2fa9f1fbb23e781581a974396"  # pragma: allowlist secret
+)
+
+
+def test_the_default_fixer_cache_salt_is_the_one_from_before_routing() -> None:
+    assert _salt_with() == DEFAULT_FIXER_CACHE_SALT
+
+
+@pytest.mark.parametrize("role", ["fixer", "judge"])
+def test_routing_a_role_elsewhere_changes_the_fixer_cache_salt(role: str) -> None:
+    assert _salt_with(role_providers={role: "copilot"}) != DEFAULT_FIXER_CACHE_SALT

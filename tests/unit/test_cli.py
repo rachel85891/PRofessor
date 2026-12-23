@@ -568,3 +568,44 @@ def test_print_summary_shows_the_roster_counts_when_the_summary_has_the_roster()
     cli.print_summary(summary, [], [], out)
 
     assert "Roster: 0 checked, 0 not started, 2 not in this run, 1 errors" in out.getvalue()
+
+
+def test_llm_check_with_mixed_routing_prints_each_roles_provider_and_model() -> None:
+    client = pong_client()
+    llm = LlmSettings(
+        provider="copilot", role_providers={"reviewer": "openrouter", "judge": "openrouter"}
+    )
+    settings = Settings(llm=llm)
+    out = io.StringIO()
+
+    code = cli.llm_check(settings, out, open_client=opener(client), clock=Clock())
+
+    assert code == cli.EXIT_OK
+    lines = out.getvalue().splitlines()
+    assert lines[0].startswith("LLM provider: routed per role: ")
+    assert "copilot (the GitHub Copilot seat" in lines[0]
+    assert f"openrouter ({llm.base_url})" in lines[0]
+    assert [line.split()[:3] for line in lines[1:]] == [
+        [role, llm.role_provider(role), llm.role_models()[role]] for role in LLM_ROLES
+    ]
+    assert [call.role for call in client.calls] == list(LLM_ROLES)
+
+
+def test_llm_check_with_mixed_routing_fails_when_one_providers_role_fails() -> None:
+    client = pong_client({"judge": LLMError("The OpenRouter call failed.")})
+    llm = LlmSettings(provider="copilot", role_providers={"judge": "openrouter"})
+    out = io.StringIO()
+
+    code = cli.llm_check(Settings(llm=llm), out, open_client=opener(client), clock=Clock())
+
+    assert code == cli.EXIT_FAILED
+    [judge] = [line for line in out.getvalue().splitlines() if line.startswith("  judge")]
+    assert "openrouter" in judge and judge.endswith("error: The OpenRouter call failed.")
+
+
+def test_describe_provider_of_a_single_provider_is_unchanged() -> None:
+    assert cli.describe_provider(LlmSettings(provider="copilot")).startswith("copilot (")
+    only_openrouter = LlmSettings(
+        provider="copilot", role_providers={role: "openrouter" for role in LLM_ROLES}
+    )
+    assert cli.describe_provider(only_openrouter).startswith("openrouter (")

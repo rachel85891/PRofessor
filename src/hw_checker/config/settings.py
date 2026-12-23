@@ -1,5 +1,6 @@
 """Application settings: secrets from the environment or `.env`, the rest from `config.yaml`."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, get_args
 from urllib.parse import urlsplit
@@ -261,8 +262,10 @@ OutputMode = Literal["json_schema", "json_prompt"]
 (`json_prompt`)."""
 
 
-def _missing_roles(roles: dict[LlmRole, str]) -> list[LlmRole]:
-    return [role for role in LLM_ROLES if role not in roles]
+def _missing_roles(
+    roles: dict[LlmRole, str], wanted: Sequence[LlmRole] = LLM_ROLES
+) -> list[LlmRole]:
+    return [role for role in wanted if role not in roles]
 
 
 class CopilotSettings(BaseModel):
@@ -285,7 +288,8 @@ class CopilotSettings(BaseModel):
 class LlmSettings(BaseModel):
     """The LLM provider and the model for each role (ADR 0008, ADR 0020, ADR 0022).
 
-    `provider` picks the client: `openrouter` uses `base_url`, `roles`, `temperature`,
+    `provider` picks the client of every role, unless `role_providers` sends a role
+    elsewhere (ADR 0026): `openrouter` uses `base_url`, `roles`, `temperature`,
     `max_output_tokens`, `extra_body` and the API key; `copilot` uses `copilot`. The call
     limits (`timeout_seconds`, `max_retries`, `retry_backoff_seconds`, `max_prompt_chars`)
     apply to both. Secrets come only from `.env`, never from `config.yaml`: the API key
@@ -342,6 +346,14 @@ class LlmSettings(BaseModel):
     is used (ADR 0022)."""
     student_code_approved: bool = False
     """Whether the lecturer approved sending students' code to the LLM; the developer sets it."""
+    role_providers: dict[LlmRole, LlmProvider] = {}
+    """A role's own provider, instead of `provider` (ADR 0026); empty sends every role to
+    `provider`."""
+    student_code_roles: tuple[LlmRole, ...] = ("reviewer", "judge", "fixer")
+    """The roles that send students' code to the LLM."""
+    student_code_providers: tuple[LlmProvider, ...] = ("copilot",)
+    """The providers the student-code roles may use; checked when `student_code_approved`
+    is true (ADR 0026)."""
 
     def role_timeout(self, role: LlmRole) -> float:
         """The longest wait for one reply of `role`."""
@@ -359,23 +371,54 @@ class LlmSettings(BaseModel):
         """How the reply of `role` is asked for (OpenRouter only)."""
         return self.role_output_modes.get(role, "json_schema")
 
+    def role_provider(self, role: LlmRole) -> LlmProvider:
+        """The provider `role` is sent to: its entry in `role_providers`, else `provider`."""
+        return self.role_providers.get(role, self.provider)
+
+    def providers_in_use(self) -> tuple[LlmProvider, ...]:
+        """The providers some role is sent to, each once, in the order of the roles."""
+        return tuple(dict.fromkeys(self.role_provider(role) for role in LLM_ROLES))
+
+    def provider_models(self, provider: LlmProvider) -> dict[LlmRole, str]:
+        """The model map of `provider`: `copilot.roles` or `roles`."""
+        return self.copilot.roles if provider == "copilot" else self.roles
+
     def role_models(self) -> dict[LlmRole, str]:
-        """The model of each role for the configured provider."""
-        roles = self.copilot.roles if self.provider == "copilot" else self.roles
-        return {role: roles[role] for role in LLM_ROLES}
+        """The model of each role, from the map of the provider the role is sent to."""
+        return {role: self.provider_models(self.role_provider(role))[role] for role in LLM_ROLES}
 
     @model_validator(mode="after")
     def _every_role_has_a_model(self) -> Self:
-        roles = self.copilot.roles if self.provider == "copilot" else self.roles
-        missing = _missing_roles(roles)
-        if missing:
-            section = "llm.copilot.roles" if self.provider == "copilot" else "llm.roles"
-            raise ValueError(f"no model for the roles: {', '.join(missing)} (in {section})")
+        problems: list[str] = []
+        for provider in self.providers_in_use():
+            roles = [role for role in LLM_ROLES if self.role_provider(role) == provider]
+            missing = _missing_roles(self.provider_models(provider), roles)
+            if missing:
+                section = "llm.copilot.roles" if provider == "copilot" else "llm.roles"
+                problems.append(f"no model for the roles: {', '.join(missing)} (in {section})")
+        if problems:
+            raise ValueError("; ".join(problems))
+        return self
+
+    @model_validator(mode="after")
+    def _student_code_goes_only_to_approved_providers(self) -> Self:
+        if not self.student_code_approved:
+            return self
+        for role in self.student_code_roles:
+            provider = self.role_provider(role)
+            if provider not in self.student_code_providers:
+                raise ValueError(
+                    f"the role '{role}' sends students' code to {provider}, which is not in "
+                    "llm.student_code_providers: route the role to a listed provider, or add "
+                    f"{provider} to llm.student_code_providers once the lecturer approved it "
+                    "(ADR 0026)"
+                )
         return self
 
     @model_validator(mode="after")
     def _openrouter_denies_data_collection(self) -> Self:
-        if self.provider != "openrouter" or urlsplit(self.base_url).hostname != OPENROUTER_HOST:
+        uses_openrouter = "openrouter" in self.providers_in_use()
+        if not uses_openrouter or urlsplit(self.base_url).hostname != OPENROUTER_HOST:
             return self
         provider = self.extra_body.get("provider")
         if not isinstance(provider, dict) or provider.get("data_collection") != "deny":
