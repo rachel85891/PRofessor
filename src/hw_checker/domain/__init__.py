@@ -73,6 +73,7 @@ from hw_checker.domain.database_report import (
     schema_detail,
     schema_state,
 )
+from hw_checker.domain.effective_findings import compute_effective_findings
 from hw_checker.domain.execution import (
     BodyAdaptation,
     BodyFieldNote,
@@ -144,6 +145,13 @@ from hw_checker.domain.publishing import (
     PublishRecord,
     ReviewPrompt,
     UnknownCondition,
+)
+from hw_checker.domain.review import (
+    EditAction,
+    EffectiveFinding,
+    EffectiveFindings,
+    RejectedFinding,
+    ReportEdit,
 )
 from hw_checker.domain.roster import (
     GitHubRepo,
@@ -232,8 +240,11 @@ __all__ = [
     "DatabaseUseStatus",
     "DeclaredRoute",
     "DeclaringKind",
+    "EditAction",
     "EditApplication",
     "EditKind",
+    "EffectiveFinding",
+    "EffectiveFindings",
     "Evidence",
     "EvidenceCoverage",
     "EvidenceCoverageIssue",
@@ -295,10 +306,12 @@ __all__ = [
     "PullRequestRef",
     "PullRequestText",
     "RejectedEdit",
+    "RejectedFinding",
     "RepoRunResult",
     "RepoRunStatus",
     "RepoSummary",
     "RepoTarget",
+    "ReportEdit",
     "Requirement",
     "RequirementKind",
     "ResponseEvidence",
@@ -350,6 +363,7 @@ __all__ = [
     "WebProjectChoice",
     "WebProjectChoiceReason",
     "assignments_in_effect",
+    "compute_effective_findings",
     "new_run_id",
     "parse_github_url",
     "schema_blocks_probes",

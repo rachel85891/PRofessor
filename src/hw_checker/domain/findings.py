@@ -58,7 +58,8 @@ class Finding(DomainModel):
     requirement_id: Identifier
     assignment_id: Identifier
     severity: Severity
-    message_he: NonBlankStr
+    message_he: NonBlankStr | None = None
+    """Hebrew text. Optional: reports are English, and the llm reviewer writes English only."""
     message_en: NonBlankStr
     evidence: Evidence | None = None
     responses: tuple[ResponseEvidence, ...] = ()
@@ -94,6 +95,8 @@ class JudgedFinding(DomainModel):
     verdict: Verdict
     reason: NonBlankStr
     adjusted_severity: Severity = Field(default_factory=_finding_severity)
+    edited_message: NonBlankStr | None = None
+    """The judge's reworded English message; None when it left the finding's text as it is."""
 
     @model_validator(mode="after")
     def _severity_is_never_raised(self) -> Self:
