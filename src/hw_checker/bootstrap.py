@@ -47,6 +47,7 @@ from hw_checker.adapters.github_api import GitHubCodeHost, GitHubConfig
 from hw_checker.adapters.jinja_templates import JinjaTextTemplates
 from hw_checker.adapters.llm_copilot_sdk import CopilotClientConfig, CopilotSdkLLMClient
 from hw_checker.adapters.llm_openai_compatible import LlmClientConfig, OpenAICompatibleLLMClient
+from hw_checker.adapters.llm_routing import RoutingLLMClient
 from hw_checker.adapters.local_files import LocalSourceFiles
 from hw_checker.adapters.roster_excel import ExcelRosterReader, RosterColumns
 from hw_checker.adapters.storage_sqlite import SqlStorage, migrate
@@ -58,9 +59,11 @@ from hw_checker.checks.registry import CheckRegistry
 from hw_checker.config.errors import ConfigurationError
 from hw_checker.config.logging_setup import configure_logging
 from hw_checker.config.settings import (
+    LLM_ROLES,
     DatabaseSettings,
     FixerSettings,
     GitHubSettings,
+    LlmProvider,
     LlmSettings,
     RunnerSettings,
     Settings,
@@ -354,6 +357,8 @@ LLM_SETTINGS_NOT_SHAPING_REPLIES: dict[str, Any] = {
     "max_retries": True,
     "retry_backoff_seconds": True,
     "student_code_approved": True,
+    "student_code_roles": True,
+    "student_code_providers": True,
     "api_key": True,
     "copilot_token": True,
     "copilot": {"start_timeout_seconds": True},
@@ -532,13 +537,13 @@ def open_fixer_llm(settings: Settings) -> Iterator[LLMClient | None]:
     error too, so no Copilot process is left behind.
 
     Raises:
-        ConfigurationError: the provider is OpenRouter and `HW_CHECKER_LLM__API_KEY` is not
+        ConfigurationError: some role uses OpenRouter and `HW_CHECKER_LLM__API_KEY` is not
             set (checked here, before any repo is checked).
     """
     if not settings.fixer.enabled:
         yield None
         return
-    if settings.llm.provider == "openrouter":
+    if "openrouter" in settings.llm.providers_in_use():
         build_openrouter_client(settings)  # fails at once without the key
     client = LazyLLMClient(settings)
     try:
@@ -548,7 +553,7 @@ def open_fixer_llm(settings: Settings) -> Iterator[LLMClient | None]:
 
 
 class LazyLLMClient:
-    """An `LLMClient` that opens the configured client (`open_llm_client`) on its first call.
+    """An `LLMClient` that opens the configured clients (`open_llm_client`) on its first call.
 
     Thread-safe: repos are fixed in parallel, and only one client is opened. `close` closes
     it; a closed client opens a new one if it is called again.
@@ -585,17 +590,38 @@ class LazyLLMClient:
 
 @contextmanager
 def open_llm_client(settings: Settings) -> Iterator[LLMClient]:
-    """The LLM client of the configured provider (`llm.provider`), closed when the block
-    ends; for Copilot that stops the Copilot CLI process (ADR 0022).
+    """The LLM client for the roles' providers, closed when the block ends; for Copilot
+    that stops the Copilot CLI process (ADR 0022).
+
+    Only the providers some role is sent to are opened (OpenRouter first, so a missing key
+    fails before the Copilot process starts). With one provider in use its client is
+    returned as it is; with several, a `RoutingLLMClient` over them (ADR 0026). All are
+    closed when the block ends, on error too.
 
     Nothing in a round uses it yet, so a missing key or login only matters to its callers.
 
     Raises:
-        ConfigurationError: the provider is OpenRouter and `HW_CHECKER_LLM__API_KEY` is not
+        ConfigurationError: some role uses OpenRouter and `HW_CHECKER_LLM__API_KEY` is not
             set.
     """
     llm = settings.llm
-    if llm.provider == "copilot":
+    providers = sorted(llm.providers_in_use(), key=lambda provider: provider != "openrouter")
+    with ExitStack() as resources:
+        clients: dict[str, LLMClient] = {
+            provider: resources.enter_context(_open_provider_client(settings, provider))
+            for provider in providers
+        }
+        if len(clients) == 1:
+            yield next(iter(clients.values()))
+            return
+        role_providers = {str(role): llm.role_provider(role) for role in LLM_ROLES}
+        yield RoutingLLMClient(clients, role_providers)
+
+
+@contextmanager
+def _open_provider_client(settings: Settings, provider: LlmProvider) -> Iterator[LLMClient]:
+    llm = settings.llm
+    if provider == "copilot":
         with CopilotSdkLLMClient(copilot_config(llm), llm.copilot_token) as client:
             yield client
         return
