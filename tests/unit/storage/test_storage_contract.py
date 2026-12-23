@@ -1,9 +1,9 @@
 """One contract suite for the storage ports, run against the fakes and against SQLite."""
 
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import pytest
 
@@ -11,14 +11,22 @@ from hw_checker.adapters.storage_sqlite import SqlStorage, migrate
 from hw_checker.domain import (
     AssignmentResult,
     CaptureFailure,
+    EditAction,
     ProposalStatus,
     PublishOutcome,
+    ReportEdit,
     ResponseShape,
     ReviewOutcome,
+    Severity,
     Verdict,
 )
-from hw_checker.domain.errors import NotFoundError
-from hw_checker.ports import FindingRepository, ProposalRepository, RunRepository
+from hw_checker.domain.errors import NotFoundError, StorageError
+from hw_checker.ports import (
+    FindingRepository,
+    ProposalRepository,
+    ReportEditRepository,
+    RunRepository,
+)
 from tests.fakes.storage import InMemoryStorage
 from tests.unit.storage import builders
 
@@ -32,6 +40,8 @@ class Storage(Protocol):
     def findings(self) -> FindingRepository: ...
     @property
     def proposals(self) -> ProposalRepository: ...
+    @property
+    def report_edits(self) -> ReportEditRepository: ...
 
 
 @pytest.fixture(params=["fake", "sqlite"])
@@ -404,3 +414,117 @@ def test_review_decisions_are_per_repo_run(storage: Storage, repo_run_id: str) -
 def test_review_decision_needs_an_existing_repo_run(storage: Storage) -> None:
     with pytest.raises(NotFoundError):
         storage.proposals.save_review_decision(builders.decision("missing", ReviewOutcome.APPROVED))
+
+
+# ---------------------------------------------------------------- report edits
+
+
+def make_edit(
+    edit_id: str,
+    repo_run_id: str,
+    action: EditAction = EditAction.REMOVE,
+    **extra: Any,
+) -> ReportEdit:
+    return ReportEdit(
+        edit_id=edit_id,
+        repo_run_id=repo_run_id,
+        finding_id="f-1",
+        action=action,
+        actor="dev",
+        created_at=datetime(2026, 12, 23, 9, 0, tzinfo=UTC) + timedelta(minutes=len(edit_id)),
+        **extra,
+    )
+
+
+def test_report_edits_are_listed_in_the_order_saved(storage: Storage) -> None:
+    run = builders.full_run()
+    storage.runs.save(run)
+    repo_run_id = run.repo_runs[0].repo_run_id
+    # The ids and the clock are not in saved order on purpose.
+    saved = (
+        make_edit("e-zzz", repo_run_id),
+        make_edit("e-a", repo_run_id, EditAction.RESTORE),
+        make_edit("e-mm", repo_run_id, EditAction.UNDO),
+    )
+
+    for edit in saved:
+        storage.report_edits.save(edit)
+
+    assert storage.report_edits.list_for_repo_run(repo_run_id) == saved
+
+
+def test_every_field_of_a_report_edit_is_loaded_back(storage: Storage) -> None:
+    run = builders.full_run()
+    storage.runs.save(run)
+    repo_run_id = run.repo_runs[0].repo_run_id
+    severity = make_edit(
+        "e-1",
+        repo_run_id,
+        EditAction.SET_SEVERITY,
+        before_severity=Severity.MINOR,
+        after_severity=Severity.CRITICAL,
+        note="Breaks the contract",
+    )
+    reword = make_edit(
+        "e-2",
+        repo_run_id,
+        EditAction.REWORD,
+        before_message="Old text",
+        after_message="New text",
+    )
+
+    storage.report_edits.save(severity)
+    storage.report_edits.save(reword)
+
+    assert storage.report_edits.list_for_repo_run(repo_run_id) == (severity, reword)
+
+
+def test_the_edits_of_another_repo_run_are_separate(storage: Storage) -> None:
+    run = builders.full_run()
+    storage.runs.save(run)
+    first, second = run.repo_runs[0].repo_run_id, run.repo_runs[1].repo_run_id
+
+    storage.report_edits.save(make_edit("e-1", first))
+    storage.report_edits.save(make_edit("e-2", second))
+    storage.report_edits.save(make_edit("e-3", first))
+
+    assert [e.edit_id for e in storage.report_edits.list_for_repo_run(first)] == ["e-1", "e-3"]
+    assert [e.edit_id for e in storage.report_edits.list_for_repo_run(second)] == ["e-2"]
+
+
+def test_a_repo_run_without_edits_has_an_empty_list(storage: Storage) -> None:
+    run = builders.full_run()
+    storage.runs.save(run)
+
+    assert storage.report_edits.list_for_repo_run(run.repo_runs[0].repo_run_id) == ()
+    assert storage.report_edits.list_for_repo_run("missing") == ()
+
+
+def test_saving_an_edit_needs_an_existing_repo_run(storage: Storage) -> None:
+    with pytest.raises(NotFoundError):
+        storage.report_edits.save(make_edit("e-1", "missing"))
+
+
+def test_saving_the_same_edit_id_twice_is_refused_and_keeps_the_first(storage: Storage) -> None:
+    run = builders.full_run()
+    storage.runs.save(run)
+    repo_run_id = run.repo_runs[0].repo_run_id
+    first = make_edit("e-1", repo_run_id)
+    storage.report_edits.save(first)
+
+    with pytest.raises(StorageError):
+        storage.report_edits.save(make_edit("e-1", repo_run_id, EditAction.RESTORE))
+
+    assert storage.report_edits.list_for_repo_run(repo_run_id) == (first,)
+
+
+def test_saving_a_run_again_keeps_its_report_edits(storage: Storage) -> None:
+    run = builders.full_run()
+    storage.runs.save(run)
+    repo_run_id = run.repo_runs[0].repo_run_id
+    edit = make_edit("e-1", repo_run_id)
+    storage.report_edits.save(edit)
+
+    storage.runs.save(run)
+
+    assert storage.report_edits.list_for_repo_run(repo_run_id) == (edit,)

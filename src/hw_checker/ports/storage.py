@@ -11,6 +11,7 @@ from hw_checker.domain import (
     JudgedFinding,
     ProposalStatus,
     PublishRecord,
+    ReportEdit,
     RepoRunResult,
     ReviewDecision,
     Run,
@@ -81,6 +82,30 @@ class FindingRepository(Protocol):
 
         Raises:
             StorageError: the findings cannot be loaded.
+        """
+        ...
+
+
+class ReportEditRepository(Protocol):
+    """Stores the developer's edits of reports. Append-only: no update and no delete."""
+
+    def save(self, edit: ReportEdit) -> None:
+        """Add `edit` after the edits already stored for `edit.repo_run_id`.
+
+        Raises:
+            NotFoundError: no repo run with `edit.repo_run_id` exists.
+            StorageError: the edit cannot be stored, for example `edit.edit_id` is already
+                stored.
+        """
+        ...
+
+    def list_for_repo_run(self, repo_run_id: str) -> tuple[ReportEdit, ...]:
+        """Return the edits of `repo_run_id` in the order they were saved.
+
+        Returns an empty tuple if there are none, or for an unknown repo run.
+
+        Raises:
+            StorageError: the edits cannot be loaded.
         """
         ...
 

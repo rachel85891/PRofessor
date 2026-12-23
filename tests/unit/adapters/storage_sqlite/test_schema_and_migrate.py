@@ -16,6 +16,7 @@ from hw_checker.adapters.storage_sqlite.schema import (
     Base,
     FindingRow,
     JudgedFindingRow,
+    ReportEditRow,
     RepoRunRow,
     RunRow,
 )
@@ -32,6 +33,7 @@ TABLES = {
     "proposals",
     "review_decisions",
     "publish_log",
+    "report_edits",
 }
 PUBLISHING_COLUMNS = {"base_sha", "head_sha", "local_repo_dir", "pr_title", "pr_body"}
 REPO_RUN_COLUMNS_SINCE_0004 = {"checked_commit"}
@@ -243,8 +245,8 @@ def test_downgrade_to_0001_drops_only_the_not_evaluated_table(tmp_path: Path) ->
     db = Database(url)
     try:
         tables = set(inspect(db.engine).get_table_names())
-        assert not tables & {"not_evaluated", "publish_log"}
-        assert tables >= TABLES - {"not_evaluated", "publish_log"}
+        assert not tables & {"not_evaluated", "publish_log", "report_edits"}
+        assert tables >= TABLES - {"not_evaluated", "publish_log", "report_edits"}
         with db.engine.connect() as connection:
             assert connection.execute(text("SELECT COUNT(*) FROM repo_runs")).scalar_one() == 3
     finally:
@@ -380,6 +382,52 @@ def test_deleting_a_run_cascades_to_its_repo_runs_and_findings(database: Databas
     with database.session("count") as session:
         assert session.scalars(select(RepoRunRow)).all() == []
         assert session.scalars(select(FindingRow)).all() == []
+
+
+def test_deleting_a_run_cascades_to_its_report_edits(database: Database) -> None:
+    with database.session("seed") as session:
+        session.add(run_row())
+        session.flush()
+        session.add(repo_run_row())
+        session.flush()
+        session.add(
+            ReportEditRow(
+                edit_id="e-1",
+                repo_run_id="run-1/dana",
+                finding_id="f-1",
+                action="remove",
+                actor="dev",
+                created_at=datetime(2026, 12, 23, tzinfo=UTC),
+            )
+        )
+
+    with database.session("delete") as session:
+        session.execute(delete(RunRow).where(RunRow.run_id == "run-1"))
+
+    with database.session("count") as session:
+        assert session.scalars(select(ReportEditRow)).all() == []
+
+
+def test_report_edits_have_an_index_on_the_repo_run(database: Database) -> None:
+    indexes = inspect(database.engine).get_indexes("report_edits")
+
+    assert ["repo_run_id"] in [index["column_names"] for index in indexes]
+
+
+def test_downgrade_to_0006_drops_only_the_report_edits_table(tmp_path: Path) -> None:
+    url = url_for(tmp_path / "hw.db")
+    migrate(url)
+
+    run_alembic(url, "downgrade", "0006")
+
+    db = Database(url)
+    try:
+        tables = set(inspect(db.engine).get_table_names())
+        assert "report_edits" not in tables
+        assert TABLES - {"report_edits"} <= tables
+    finally:
+        db.dispose()
+    migrate(url)
 
 
 def test_foreign_keys_are_enforced(database: Database) -> None:

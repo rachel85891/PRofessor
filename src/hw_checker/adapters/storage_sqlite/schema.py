@@ -177,6 +177,27 @@ class ReviewDecisionRow(Base):
     reviewer_notes: Mapped[str] = mapped_column(Text)
 
 
+class ReportEditRow(Base):
+    """One developer edit of one finding in a report; append-only (ADR 0025)."""
+
+    __tablename__ = "report_edits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    edit_id: Mapped[str] = mapped_column(ID_TYPE, unique=True)
+    repo_run_id: Mapped[str] = mapped_column(
+        ID_TYPE, ForeignKey("repo_runs.repo_run_id", ondelete="CASCADE"), index=True
+    )
+    finding_id: Mapped[str] = mapped_column(ID_TYPE)
+    action: Mapped[str] = mapped_column(String(16))
+    before_severity: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    after_severity: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    before_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    actor: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class PublishLogRow(Base):
     """One attempt to publish a repo run's proposal."""
 
