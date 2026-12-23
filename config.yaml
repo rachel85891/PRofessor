@@ -179,6 +179,17 @@ llm:
   # copilot is the default here (2026-11-02); openrouter is the fallback, set it here or
   # with HW_CHECKER_LLM__PROVIDER=openrouter if the seat is unavailable.
   provider: copilot
+  # Routing per role (ADR 0026), all optional; the examples below are commented out, so
+  # every role uses `provider`. A role not in role_providers uses `provider`; each role's
+  # model comes from its provider's map (roles for openrouter, copilot.roles for copilot).
+  # Only the providers some role uses are started.
+  # role_providers: {reviewer: openrouter, judge: openrouter}
+  # The roles that send students' code, and the providers they may use. When
+  # student_code_approved is true, a student-code role routed to a provider that is not
+  # listed stops the program at startup. Adding openrouter here is a decision of the
+  # developer, once the lecturer approved sending students' code there.
+  # student_code_roles: [reviewer, judge, fixer]
+  # student_code_providers: [copilot]
   # --- openrouter only ---
   # Any OpenAI-compatible endpoint (ADR 0020): OpenAI or another by changing base_url, the
   # model ids and the key, never the code. The key is a secret: HW_CHECKER_LLM__API_KEY in

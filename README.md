@@ -43,6 +43,21 @@ Nothing in a round needs the LLM yet. `llm.provider` in `config.yaml` picks wher
 - `openrouter` (the default, ADR 0020): an OpenAI-compatible endpoint, paid per token from the key's credit. Models are in `llm.roles`.
 - `copilot` (ADR 0022): your GitHub Copilot seat through the GitHub Copilot SDK. Every prompt counts toward the seat's premium requests. Models are in `llm.copilot.roles`.
 
+### Routing roles to different providers
+
+By default every role uses `llm.provider`. `llm.role_providers` (ADR 0026) sends chosen roles elsewhere, for example the reviewer and the judge to OpenRouter while the fixer and the author stay on the Copilot seat:
+
+```yaml
+llm:
+  provider: copilot
+  role_providers: {reviewer: openrouter, judge: openrouter}
+  student_code_providers: [copilot, openrouter]
+```
+
+Each role's model comes from its own provider's map (`llm.roles` for OpenRouter, `llm.copilot.roles` for Copilot). Only the providers some role uses are started, so no Copilot process runs and no key is needed when no role uses it. `HW_CHECKER_LLM__API_KEY` is needed as soon as any role uses OpenRouter, and a round stops before checking any repo without it.
+
+**The student-code guard.** `llm.student_code_roles` (default `reviewer`, `judge`, `fixer`) are the roles that send students' code, and `llm.student_code_providers` (default `copilot`) lists the providers they may use. When `llm.student_code_approved` is true, a student-code role routed to a provider that is not listed stops the program at startup, with a message naming the role, the provider and the setting. When `student_code_approved` is false (the default) no student code is sent and the guard does not run. Add `openrouter` to the list only after the lecturer approved it. The `author` and `writer` roles may use any provider.
+
 ### OpenRouter
 
 1. Create a key at <https://openrouter.ai/settings/keys>.
@@ -78,7 +93,7 @@ The Copilot runtime is an agent that can run commands, but HW Checker always run
 uv run python -m hw_checker llm-check
 ```
 
-It prints the provider, then sends one tiny synthetic prompt (no student data) to the model of each role and prints the role, the model, ok or the error, and the time taken. The exit code is 0 only when every role answered. Each call's tokens and, for Copilot, its premium requests are in the log (`logs/hw_checker.jsonl`).
+It prints the provider (or each provider, when roles are routed), then sends one tiny synthetic prompt (no student data) to the model of each role and prints the role (and its provider, when roles are routed), the model, ok or the error, and the time taken. With routing, every provider in use is checked by its roles' calls. The exit code is 0 only when every role answered. Each call's tokens and, for Copilot, its premium requests are in the log (`logs/hw_checker.jsonl`).
 
 ## Running a round
 
