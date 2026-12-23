@@ -120,7 +120,7 @@ def test_a_selected_class_in_a_project_of_another_role_is_a_finding(tmp_path: Pa
     )
     assert "belong in the entities layer's project" in found.message_en
     assert "Total: 1." in found.message_en
-    assert HEBREW.search(found.message_he)
+    assert HEBREW.search(found.message_he or "")
     assert found.evidence is not None
     assert (found.evidence.file_path, found.evidence.line_start) == ("Api/Models/User.cs", 2)
     assert found.evidence.quote == "public class User { }"
@@ -279,7 +279,7 @@ def test_a_subfolder_segment_in_the_namespace_is_a_finding(tmp_path: Path) -> No
         "`User` is in namespace `Entities.Models`, but the project `Entities` expects "
         "`Entities` (Entities/Models/User.cs, line 2)"
     ) in found.message_en
-    assert HEBREW.search(found.message_he)
+    assert HEBREW.search(found.message_he or "")
     assert found.evidence is not None
     assert found.evidence.line_start == 2
 
@@ -531,7 +531,7 @@ def test_no_repository_taking_the_context_is_a_finding_without_a_location(
     )
     assert "`ShopContext`" in found.message_en
     assert "Total: 1." in found.message_en
-    assert HEBREW.search(found.message_he)
+    assert HEBREW.search(found.message_he or "")
     assert found.evidence is None
 
 
@@ -633,7 +633,7 @@ def test_new_context_in_a_repository_method_is_a_finding(tmp_path: Path) -> None
     )
     assert "must be received through the constructor" in found.message_en
     assert "Total: 1." in found.message_en
-    assert HEBREW.search(found.message_he)
+    assert HEBREW.search(found.message_he or "")
 
 
 def test_a_context_in_a_project_of_no_role_is_still_a_created_class(tmp_path: Path) -> None:

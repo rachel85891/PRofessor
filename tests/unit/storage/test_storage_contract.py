@@ -251,6 +251,34 @@ def test_saving_a_repo_run_replaces_its_judged_findings(storage: Storage) -> Non
     assert storage.findings.list_judged_findings(repo_run.repo_run_id) == ()
 
 
+def test_a_finding_without_message_he_and_an_edited_message_are_loaded_back(
+    storage: Storage,
+) -> None:
+    run = builders.full_run()
+    repo_run = builders.repo_run_with_findings(run.run_id)
+    english_only = builders.finding("f-1", message_he=None)
+    result = repo_run.assignment_results[1].model_copy(
+        update={"findings": (english_only, repo_run.assignment_results[1].findings[1])}
+    )
+    judged = (
+        builders.judged("f-1", Verdict.ACCEPTED, edited_message="Clearer text.", message_he=None),
+    )
+    changed = repo_run.model_copy(
+        update={
+            "assignment_results": (repo_run.assignment_results[0], result),
+            "judged_findings": judged,
+        }
+    )
+
+    storage.runs.save(run.model_copy(update={"repo_runs": (changed,)}))
+
+    (loaded,) = storage.runs.get(run.run_id).repo_runs
+    assert loaded == changed
+    assert loaded.assignment_results[1].findings[0].message_he is None
+    assert storage.findings.list_judged_findings(changed.repo_run_id) == judged
+    assert judged[0].edited_message == "Clearer text."
+
+
 def test_judged_findings_of_an_unknown_repo_run_are_empty(storage: Storage) -> None:
     assert storage.findings.list_judged_findings("missing") == ()
 

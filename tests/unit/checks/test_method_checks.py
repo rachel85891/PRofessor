@@ -101,7 +101,7 @@ def test_a_task_method_without_async_names_the_modifier(tmp_path: Path) -> None:
     )
     assert "returns" not in found.message_en
     assert "Total: 1." in found.message_en
-    assert HEBREW.search(found.message_he)
+    assert HEBREW.search(found.message_he or "")
     assert found.evidence is not None
     assert (found.evidence.file_path, found.evidence.line_start) == ("Services/UserService.cs", 5)
     assert found.evidence.quote == "public Task<User> Get() => null;"
@@ -113,7 +113,7 @@ def test_a_method_returning_a_plain_type_names_the_return_type(tmp_path: Path) -
     found = finding(run(root))
 
     assert "`Get` returns `User`, not a `Task` and isn't marked `async`" in found.message_en
-    assert "וגם" in found.message_he
+    assert "וגם" in (found.message_he or "")
 
 
 def test_async_void_fails(tmp_path: Path) -> None:

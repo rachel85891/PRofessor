@@ -95,7 +95,7 @@ class _FindingColumns:
     severity: Mapped[str] = mapped_column(String(16), index=True)
     source: Mapped[str] = mapped_column(String(16), index=True)
     confidence: Mapped[float] = mapped_column(Float)
-    message_he: Mapped[str] = mapped_column(Text)
+    message_he: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_en: Mapped[str] = mapped_column(Text)
     evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     responses: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
@@ -141,6 +141,7 @@ class JudgedFindingRow(_FindingColumns, Base):
     verdict: Mapped[str] = mapped_column(String(16), index=True)
     reason: Mapped[str] = mapped_column(Text)
     adjusted_severity: Mapped[str] = mapped_column(String(16))
+    edited_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class ProposalRow(Base):

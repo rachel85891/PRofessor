@@ -12,7 +12,14 @@ from sqlalchemy import delete, insert, inspect, select, text
 from hw_checker.adapters.storage_sqlite import SqlStorage, mapping, migrate
 from hw_checker.adapters.storage_sqlite.database import Database, sqlite_file
 from hw_checker.adapters.storage_sqlite.migrate import MIGRATIONS_DIR
-from hw_checker.adapters.storage_sqlite.schema import Base, FindingRow, RepoRunRow, RunRow
+from hw_checker.adapters.storage_sqlite.schema import (
+    Base,
+    FindingRow,
+    JudgedFindingRow,
+    RepoRunRow,
+    RunRow,
+)
+from hw_checker.domain import Verdict
 from hw_checker.domain.errors import StorageError
 from tests.unit.storage import builders
 
@@ -67,7 +74,7 @@ def test_migrate_is_idempotent(tmp_path: Path) -> None:
     try:
         with db.engine.connect() as connection:
             versions = connection.execute(text("SELECT version_num FROM alembic_version")).all()
-        assert versions == [("0006",)]
+        assert versions == [("0007",)]
     finally:
         db.dispose()
 
@@ -127,6 +134,99 @@ def test_migrate_upgrades_a_0001_database_and_keeps_its_rows(tmp_path: Path) -> 
         assert storage.runs.get(run.run_id).repo_runs[1:] == run.repo_runs[:2]
     finally:
         storage.close()
+
+
+def test_migrate_upgrades_a_0006_database_and_keeps_its_findings(tmp_path: Path) -> None:
+    url = url_for(tmp_path / "hw.db")
+    run_alembic(url, "upgrade", "0006")
+    run = builders.full_run()
+    repo_run = builders.repo_run_with_findings(run.run_id)
+    db = Database(url)
+    try:
+        with db.session("seed 0006") as session:
+            run_record = RunRow(run_id=run.run_id)
+            mapping.fill_run_row(run_record, run)
+            session.add(run_record)
+            session.flush()
+            repo_record = RepoRunRow(repo_run_id=repo_run.repo_run_id, run_id=run.run_id)
+            mapping.fill_repo_run_row(repo_record, repo_run)
+            session.add(repo_record)
+            session.flush()
+            session.add_all(mapping.finding_rows(repo_run))
+            session.add_all(mapping.not_evaluated_rows(repo_run))
+            session.flush()
+            for row in mapping.judged_rows(repo_run.repo_run_id, repo_run.judged_findings):
+                columns = {c.name: getattr(row, c.key) for c in JudgedFindingRow.__table__.columns}
+                session.execute(
+                    insert(JudgedFindingRow).values(
+                        **{k: v for k, v in columns.items() if k not in {"id", "edited_message"}}
+                    )
+                )
+    finally:
+        db.dispose()
+
+    migrate(url)
+
+    storage = SqlStorage(url)
+    try:
+        (loaded,) = storage.runs.get(run.run_id).repo_runs
+        assert loaded == repo_run
+        assert loaded.judged_findings[0].edited_message is None
+        assert loaded.assignment_results[1].findings[0].message_he is not None
+        english_only = builders.finding("f-3", message_he=None)
+        result = repo_run.assignment_results[1].model_copy(update={"findings": (english_only,)})
+        changed = repo_run.model_copy(
+            update={
+                "assignment_results": (repo_run.assignment_results[0], result),
+                "judged_findings": (builders.judged("f-3", Verdict.ACCEPTED, message_he=None),),
+            }
+        )
+        storage.runs.save_repo_run(run.run_id, changed)
+        assert storage.runs.get(run.run_id).repo_runs[0] == changed
+    finally:
+        storage.close()
+
+
+def test_downgrade_to_0006_gives_a_missing_message_he_the_english_text(tmp_path: Path) -> None:
+    url = url_for(tmp_path / "hw.db")
+    migrate(url)
+    run = builders.full_run()
+    repo_run = builders.repo_run_with_findings(run.run_id)
+    english_only = builders.finding("f-3", message_he=None)
+    result = repo_run.assignment_results[1].model_copy(update={"findings": (english_only,)})
+    storage = SqlStorage(url)
+    try:
+        storage.runs.save(
+            run.model_copy(
+                update={
+                    "repo_runs": (
+                        repo_run.model_copy(
+                            update={
+                                "assignment_results": (repo_run.assignment_results[0], result),
+                                "judged_findings": (),
+                            }
+                        ),
+                    )
+                }
+            )
+        )
+    finally:
+        storage.close()
+
+    run_alembic(url, "downgrade", "0006")
+
+    db = Database(url)
+    try:
+        inspector = inspect(db.engine)
+        assert "edited_message" not in {c["name"] for c in inspector.get_columns("judged_findings")}
+        with db.engine.connect() as connection:
+            stored = connection.execute(
+                text("SELECT message_he, message_en FROM findings WHERE finding_id = 'f-3'")
+            ).one()
+        assert stored[0] == stored[1]
+    finally:
+        db.dispose()
+    migrate(url)
 
 
 def test_downgrade_to_0001_drops_only_the_not_evaluated_table(tmp_path: Path) -> None:

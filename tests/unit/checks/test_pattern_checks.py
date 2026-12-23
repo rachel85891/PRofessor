@@ -162,7 +162,7 @@ def test_present_passes_with_a_match_and_finds_nothing_without(tmp_path: Path) -
         "Nothing that should appear was found in the code of all the files searched."
     )
     assert missing.evidence is None
-    assert "לא נמצא" in missing.message_he
+    assert "לא נמצא" in (missing.message_he or "")
 
 
 def test_the_present_finding_names_the_projects_searched(tmp_path: Path) -> None:
@@ -192,7 +192,7 @@ def test_the_found_finding_has_examples_the_total_and_its_evidence(tmp_path: Pat
     assert found.message_en.count("`Bad()`") == 5
     assert "Total: 7." in found.message_en
     assert found.message_en.startswith("Found in the code of all the files searched")
-    assert "סך הכול: 7" in found.message_he
+    assert "סך הכול: 7" in (found.message_he or "")
     assert found.evidence is not None
     assert found.evidence.quote == "void M0() { Bad(); }"
     assert found.evidence.line_start == 3

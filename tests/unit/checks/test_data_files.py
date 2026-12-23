@@ -88,7 +88,7 @@ def test_each_created_data_file_gets_one_minor_note() -> None:
         "`Api/orders.txt` isn't in the repo, so the app fails until it is created. Add the "
         "data file to the repo, or create it when it's missing.",
     ]
-    assert all(finding.message_he.startswith("`") for finding in outcome)
+    assert all((finding.message_he or "").startswith("`") for finding in outcome)
     assert {finding.severity for finding in outcome} == {Severity.MINOR}
     assert {finding.source for finding in outcome} == {FindingSource.DETERMINISTIC}
     assert len({finding.id for finding in outcome}) == 2
