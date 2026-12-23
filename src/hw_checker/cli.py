@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
-from typing import Any, TextIO
+from typing import Any, TextIO, get_args
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
@@ -29,7 +29,7 @@ from hw_checker.bootstrap import (
     require_tracing_off,
 )
 from hw_checker.config.logging_setup import configure_logging
-from hw_checker.config.settings import LlmSettings, Settings, load_settings
+from hw_checker.config.settings import LlmProvider, LlmSettings, Settings, load_settings
 from hw_checker.domain import (
     GateDecision,
     PublishOutcome,
@@ -54,6 +54,8 @@ from hw_checker.reporting.wording import describe_checked_commit, describe_roste
 
 EXIT_OK = 0
 EXIT_FAILED = 1
+PROVIDER_COLUMN_WIDTH = max(len(name) for name in get_args(LlmProvider))
+"""The width of the provider column of `llm-check` when roles are routed."""
 LLM_CHECK_PROMPT = (
     "This is a connectivity check; it contains no real data. "
     'Reply with the JSON object {"answer": "pong"}.'
@@ -363,19 +365,22 @@ def llm_check(
     clock: Callable[[], float] = time.monotonic,
 ) -> int:
     """Send the synthetic prompt to each role's model and print the provider, then one line
-    per role.
+    per role. With roles routed to different providers (ADR 0026) each line also names the
+    role's provider, and every provider in use is exercised by its roles' calls.
 
     Returns 0 only when every role answered as asked.
 
     Raises:
-        ConfigurationError: the provider is OpenRouter and its API key is not set (the
+        ConfigurationError: some role uses OpenRouter and its API key is not set (the
             message says how to set it).
     """
-    models = settings.llm.role_models()
+    llm = settings.llm
+    models = llm.role_models()
     width = max(len(model) for model in models.values())
+    routed = len(llm.providers_in_use()) > 1
     all_ok = True
     with open_client(settings) as client:
-        print(f"LLM provider: {describe_provider(settings.llm)}", file=out)
+        print(f"LLM provider: {describe_provider(llm)}", file=out)
         for role, model in models.items():
             started = clock()
             try:
@@ -386,13 +391,23 @@ def llm_check(
                 ok = reply.answer.strip().lower() == LLM_CHECK_ANSWER
                 status = "ok" if ok else "error: the model did not answer as asked"
             all_ok = all_ok and ok
-            print(f"  {role:<8}  {model:<{width}}  {clock() - started:5.1f} s  {status}", file=out)
+            where = f"{llm.role_provider(role):<{PROVIDER_COLUMN_WIDTH}}  " if routed else ""
+            elapsed = clock() - started
+            print(f"  {role:<8}  {where}{model:<{width}}  {elapsed:5.1f} s  {status}", file=out)
     return EXIT_OK if all_ok else EXIT_FAILED
 
 
 def describe_provider(llm: LlmSettings) -> str:
-    """The provider's name and where it runs, for `llm-check`."""
-    if llm.provider == "copilot":
+    """The provider's name and where it runs, for `llm-check`; with roles routed to
+    several providers, each of them."""
+    providers = llm.providers_in_use()
+    if len(providers) == 1:
+        return _describe_one_provider(llm, providers[0])
+    return "routed per role: " + "; ".join(_describe_one_provider(llm, p) for p in providers)
+
+
+def _describe_one_provider(llm: LlmSettings, provider: LlmProvider) -> str:
+    if provider == "copilot":
         return "copilot (the GitHub Copilot seat, through the Copilot SDK)"
     return f"openrouter ({llm.base_url})"
 
