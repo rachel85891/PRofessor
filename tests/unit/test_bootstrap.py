@@ -851,3 +851,20 @@ def test_the_lazy_client_starts_nothing_before_its_first_call(
 def test_the_student_code_lists_do_not_change_the_fixer_cache_salt() -> None:
     assert _salt_with(student_code_providers=("copilot", "openrouter")) == _salt_with()
     assert _salt_with(role_providers={"judge": "openrouter"}) != _salt_with()
+
+
+# The salt of the default settings as computed on origin/main 408a817, before
+# `llm.role_providers` existed, so a setup with no routing keeps its fixer cache. A settings
+# change that is meant to change the salt must update this value.
+DEFAULT_FIXER_CACHE_SALT = (
+    "f16b176c559cfdf76701ecae2c7ecf6d606088b2fa9f1fbb23e781581a974396"  # pragma: allowlist secret
+)
+
+
+def test_the_default_fixer_cache_salt_is_the_one_from_before_routing() -> None:
+    assert _salt_with() == DEFAULT_FIXER_CACHE_SALT
+
+
+@pytest.mark.parametrize("role", ["fixer", "judge"])
+def test_routing_a_role_elsewhere_changes_the_fixer_cache_salt(role: str) -> None:
+    assert _salt_with(role_providers={role: "copilot"}) != DEFAULT_FIXER_CACHE_SALT

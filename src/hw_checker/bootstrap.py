@@ -371,13 +371,18 @@ other setting is in it, so a setting added later is covered by default; a secret
 def fixer_config(settings: Settings) -> FixerConfig:
     """The fix service's configuration. Its cache salt changes with every setting that
     can shape an LLM reply: all the fixer's settings, and all the `llm` settings except
-    `LLM_SETTINGS_NOT_SHAPING_REPLIES` and the secrets."""
+    `LLM_SETTINGS_NOT_SHAPING_REPLIES` and the secrets.
+
+    An empty `llm.role_providers` is left out, so a setup with no routing keeps the salt
+    it had before the setting existed and its cached replies stay valid; a routed role
+    changes the replies, so a non-empty map stays in.
+    """
     fixer: FixerSettings = settings.fixer
     llm = settings.llm
-    shaping = {
-        "fixer": fixer.model_dump(mode="json"),
-        "llm": _without_secrets(llm.model_dump(exclude=LLM_SETTINGS_NOT_SHAPING_REPLIES)),
-    }
+    llm_shaping = _without_secrets(llm.model_dump(exclude=LLM_SETTINGS_NOT_SHAPING_REPLIES))
+    if not llm.role_providers and isinstance(llm_shaping, dict):
+        del llm_shaping["role_providers"]
+    shaping = {"fixer": fixer.model_dump(mode="json"), "llm": llm_shaping}
     salt = hashlib.sha256(json.dumps(shaping, sort_keys=True, default=str).encode()).hexdigest()
     return FixerConfig(
         max_attempts=fixer.max_attempts,
