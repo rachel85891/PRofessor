@@ -33,8 +33,9 @@ def build_repo_graph(
     when the fixer is on. With the judge rails on (`services.reviewing`), `review_repo` runs
     between the assignment nodes and `hold_back_dependents`: one reviewer call per repo, which
     leaves its candidate findings in the state (ADR 0025). `validate_findings`,
-    `judge_findings` and `merge_findings` follow it, and `effective_findings` runs before
-    `fix_repo` when the fixer is on too; without the rails the graph has none of these nodes.
+    `judge_findings` and `merge_findings` follow it, and `effective_findings` runs between
+    `write_report` and `fix_repo` when the fixer is on too; without the rails the graph has
+    none of these nodes.
 
     `assignments` is the whole catalog, so every assignment gets a node (ADR 0019); the
     ones outside a round's selection return no result. A failed fetch goes straight to
@@ -286,9 +287,25 @@ def build_repo_graph(
             on_error=lambda message: {"round_errors": [f"{repo_id}: {message}"]},
         )
 
+    def effective_findings(state: RepoState) -> Update:
+        # From here on the state holds the effective view (the judge's work applied), so the
+        # fixer and the updated report never see a candidate the judge rejected.
+        repo_id = state["repo"].repo_id
+        return guarded(
+            "effective_findings",
+            state["run_id"],
+            repo_id,
+            lambda: {
+                "assignment_results": list(effective_run(repo_run_result(state)).assignment_results)
+            },
+            on_error=lambda message: {"round_errors": [f"{repo_id}: {message}"]},
+        )
+
     def after_report(state: RepoState) -> str:
         fixable = "fetched" in state and bool(state.get("assignment_results"))
-        return "fix_repo" if services.fixing is not None and fixable else END
+        if services.fixing is None or not fixable:
+            return END
+        return "fix_repo" if services.reviewing is None else "effective_findings"
 
     builder = StateGraph(RepoState, input_schema=RepoInput, output_schema=RepoOutput)
     builder.add_node("fetch_repo", fetch_repo)
@@ -336,7 +353,12 @@ def build_repo_graph(
     else:
         builder.add_node("fix_repo", build_fix_graph(assignments, services.fixing, cache))
         builder.add_node("update_report", update_report)
-        builder.add_conditional_edges("write_report", after_report, ["fix_repo", END])
+        if services.reviewing is None:
+            builder.add_conditional_edges("write_report", after_report, ["fix_repo", END])
+        else:
+            builder.add_node("effective_findings", effective_findings)
+            builder.add_conditional_edges("write_report", after_report, ["effective_findings", END])
+            builder.add_edge("effective_findings", "fix_repo")
         builder.add_edge("fix_repo", "update_report")
         builder.add_edge("update_report", END)
     return builder.compile(name="check_repo")
