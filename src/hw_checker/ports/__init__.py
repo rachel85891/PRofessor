@@ -6,6 +6,7 @@ May depend on: domain.
 from hw_checker.ports.architecture_evidence import ArchitectureEvidenceReader
 from hw_checker.ports.assignments import AssignmentSource
 from hw_checker.ports.authoring import AuthoringFiles
+from hw_checker.ports.candidate_validation import CandidateValidator
 from hw_checker.ports.checks import CheckCatalog, RequirementChecker
 from hw_checker.ports.clock import Clock
 from hw_checker.ports.code_host import CodeHost
@@ -27,6 +28,7 @@ __all__ = [
     "ArchitectureEvidenceReader",
     "AssignmentSource",
     "AuthoringFiles",
+    "CandidateValidator",
     "CheckCatalog",
     "Clock",
     "CodeHost",

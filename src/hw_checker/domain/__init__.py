@@ -36,6 +36,7 @@ from hw_checker.domain.assignment import (
     TaskEnd,
     assignments_in_effect,
 )
+from hw_checker.domain.candidate_validation import CandidateValidation
 from hw_checker.domain.checks import (
     CheckDescription,
     CheckInput,
@@ -218,6 +219,7 @@ __all__ = [
     "BodyFieldNote",
     "BodyFieldOutcome",
     "BranchHead",
+    "CandidateValidation",
     "CaptureFailure",
     "CaptureResult",
     "CheckCondition",
