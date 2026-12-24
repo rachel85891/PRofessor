@@ -10,6 +10,7 @@ from langgraph.types import Checkpointer, Send, interrupt
 
 from hw_checker.config.logging_setup import log_context
 from hw_checker.domain import Assignment, GateDecision, RunSummary
+from hw_checker.domain.effective_run import effective_round
 from hw_checker.domain.errors import HwCheckerError, InvalidAssignmentError, ReviewError
 from hw_checker.graph.guard import Update, describe_error
 from hw_checker.graph.repo import build_repo_graph
@@ -87,7 +88,7 @@ def build_round_graph(
         }
         order = [repo.repo_id for repo in state.get("repos", [])]
         summary = RunSummary.from_run(
-            run, order, report_paths, state.get("roster_entries", [])
+            effective_round(run), order, report_paths, state.get("roster_entries", [])
         ).with_fixer(state.get("llm_usage", []), state.get("fix_outcomes", []))
         return {"summary": summary}
 

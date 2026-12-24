@@ -12,6 +12,7 @@ from hw_checker.domain import AssignmentCell, AssignmentStatus, StatusAssignment
 from hw_checker.domain.errors import StorageError
 from hw_checker.reporting.status_wording import (
     ASSIGNMENTS_HEADERS,
+    COLUMN_MEANING,
     HOW_TO_READ_HEADERS,
     MOVED_ON_LAST,
     NOT_STARTED_HEADERS,
@@ -19,6 +20,7 @@ from hw_checker.reporting.status_wording import (
     SHEET_HOW_TO_READ,
     SHEET_NOT_STARTED,
     SHEET_STATUS,
+    STATUS_CANDIDATE_HEADERS,
     STATUS_COUNT_HEADERS,
     STATUS_FIXED_HEADERS,
     STATUS_LAST_HEADERS,
@@ -78,6 +80,7 @@ def _fill_status(sheet: Worksheet, report: StatusReport) -> None:
     for item in report.assignments:
         headers.append(f"{item.name} status")
         headers.extend(f"{item.name} {name.lower()}" for name in STATUS_COUNT_HEADERS)
+    headers.extend(STATUS_CANDIDATE_HEADERS)
     headers.extend(STATUS_LAST_HEADERS)
     sheet.append(headers)
     by_id = {item.assignment_id: item for item in report.assignments}
@@ -87,6 +90,8 @@ def _fill_status(sheet: Worksheet, report: StatusReport) -> None:
             values.extend(_cell_values(cell, by_id[cell.assignment_id]))
         values.extend(
             [
+                "" if row.candidates_removed is None else row.candidates_removed,
+                "" if row.candidates_not_judged is None else row.candidates_not_judged,
                 row.last_run_id or "",
                 row.last_run_at.strftime(DATE_FORMAT) if row.last_run_at else "",
                 row.review_pr_url or "",
@@ -123,3 +128,5 @@ def _fill_how_to_read(sheet: Worksheet) -> None:
     sheet.append(list(HOW_TO_READ_HEADERS))
     for status, meaning in STATUS_MEANING.items():
         sheet.append([STATUS_TEXT[status].replace("{next}", "<next assignment>"), meaning])
+    for column, meaning in COLUMN_MEANING.items():
+        sheet.append([column, meaning])

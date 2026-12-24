@@ -37,8 +37,23 @@ SHEET_ASSIGNMENTS = "Assignments"
 SHEET_HOW_TO_READ = "How to read"
 STATUS_FIXED_HEADERS = ("Student", "Partner", "Repo URL")
 STATUS_COUNT_HEADERS = ("Critical", "Major", "Minor", "Not evaluated")
+STATUS_CANDIDATE_HEADERS = ("Candidates removed", "Candidates not judged")
 STATUS_LAST_HEADERS = ("Last run", "Last run date", "Review PR")
 NOT_STARTED_HEADERS = ("Assignment", "Student", "Repo URL")
 ASSIGNMENTS_HEADERS = ("Id", "Title")
 HOW_TO_READ_HEADERS = ("Status", "Meaning")
 PREAMBLE = "Updated {updated} from the stored rounds; nothing is checked again."
+
+COLUMN_MEANING: dict[str, str] = {
+    STATUS_CANDIDATE_HEADERS[0]: (
+        "In the repo's latest checked round: how many problems the code reviewer proposed "
+        "that were removed before the report, because a validator or the judge rejected "
+        "them. Blank when the round had no reviewer candidate."
+    ),
+    STATUS_CANDIDATE_HEADERS[1]: (
+        "In the repo's latest checked round: how many problems the code reviewer proposed "
+        "that the judge could not check, so they are not in the report. Blank when the "
+        "round had no reviewer candidate."
+    ),
+}
+"""One line per column that is not an assignment's, for the "How to read" sheet."""

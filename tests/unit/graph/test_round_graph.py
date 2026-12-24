@@ -11,6 +11,7 @@ from hw_checker.domain import (
     FailureKind,
     Finding,
     FindingBrief,
+    FindingSource,
     NotEvaluated,
     NotEvaluatedReason,
     RepoRunResult,
@@ -365,6 +366,8 @@ def test_summary_lists_each_repos_findings(tmp_path: Path) -> None:
         assignment_id="hw01",
         severity=Severity.CRITICAL,
         message_en="GET /api/hw01: expected 200, got 500.\nThe app threw.",
+        evidence=None,
+        source=FindingSource.DETERMINISTIC,
     )
     harness = Harness(tmp_path, names=("avigail",), outcomes={"hw01-http": (finding,)})
 
@@ -390,6 +393,8 @@ def test_a_requirement_whose_dependency_failed_in_an_earlier_assignment_is_count
             requirement_id=requirement_id,
             assignment_id=assignment_id,
             severity=Severity.CRITICAL,
+            evidence=None,
+            source=FindingSource.DETERMINISTIC,
         )
 
     later = assignment("hw02", 2)
@@ -421,3 +426,32 @@ def test_a_requirement_whose_dependency_failed_in_an_earlier_assignment_is_count
         assert hw02.not_evaluated == (held_back,)
     [line] = output["summary"].repos
     assert line.critical == 1
+
+
+def test_summary_counts_the_effective_findings_not_the_raw_ones(tmp_path: Path) -> None:
+    plain = builders.finding(
+        id="plain",
+        requirement_id="hw01-http",
+        assignment_id="hw01",
+        severity=Severity.MAJOR,
+        evidence=None,
+        source=FindingSource.DETERMINISTIC,
+    )
+    candidate = builders.finding(
+        id="candidate",
+        requirement_id="hw01-build",
+        assignment_id="hw01",
+        severity=Severity.CRITICAL,
+    )
+    harness = Harness(
+        tmp_path,
+        names=("avigail",),
+        outcomes={"hw01-http": (plain,), "hw01-build": (candidate,)},
+    )
+
+    output = harness.run()
+
+    [line] = output["summary"].repos
+    assert (line.critical, line.major) == (0, 1)
+    assert [brief.requirement_id for brief in line.findings] == ["hw01-http"]
+    assert harness.repo_run(REPO_IDS[0]).assignment_results[1].findings != ()

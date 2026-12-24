@@ -12,6 +12,7 @@ from hw_checker.domain import (
     StatusReport,
 )
 from hw_checker.domain.base import DomainModel, Identifier, NonBlankStr
+from hw_checker.domain.judge_diff import RoundJudgeDiff
 
 
 class RepoReport(DomainModel):
@@ -85,6 +86,14 @@ class ReportWriter(Protocol):
 
     def write_diff(self, run_id: str, repo_id: str, diff: str) -> Path:
         """Write a repo's proposed changes (`<repo_id>.diff`) next to its report.
+
+        Raises:
+            StorageError: the file cannot be written.
+        """
+        ...
+
+    def write_judge_diff(self, run_id: str, diff: RoundJudgeDiff) -> Path:
+        """Write the round's judge diff (`judge_diff.md`) and return its path.
 
         Raises:
             StorageError: the file cannot be written.

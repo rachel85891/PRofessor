@@ -5,6 +5,7 @@ from pathlib import Path
 
 from hw_checker.domain import StatusReport
 from hw_checker.domain.errors import StorageError
+from hw_checker.domain.judge_diff import RoundJudgeDiff
 from hw_checker.ports.reporting import RepoReport, RoundReport, RoundReportFiles
 
 FAKE_REPORTS_DIR = Path("reports")
@@ -23,6 +24,7 @@ class FakeReportWriter:
         self.repo_reports: list[RepoReport] = []
         self.round_reports: list[RoundReport] = []
         self.diffs: dict[tuple[str, str], str] = {}
+        self.judge_diffs: dict[str, RoundJudgeDiff] = {}
 
     def write_repo_report(self, report: RepoReport) -> Path:
         repo_id = report.repo_run.repo.repo_id
@@ -45,6 +47,10 @@ class FakeReportWriter:
     def write_diff(self, run_id: str, repo_id: str, diff: str) -> Path:
         self.diffs[(run_id, repo_id)] = diff
         return FAKE_REPORTS_DIR / run_id / f"{repo_id}.diff"
+
+    def write_judge_diff(self, run_id: str, diff: RoundJudgeDiff) -> Path:
+        self.judge_diffs[run_id] = diff
+        return FAKE_REPORTS_DIR / run_id / "judge_diff.md"
 
 
 class FakeStatusWriter:
