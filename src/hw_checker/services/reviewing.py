@@ -12,7 +12,6 @@ import fnmatch
 import hashlib
 import logging
 import math
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -40,7 +39,7 @@ from hw_checker.domain.errors import FixError
 from hw_checker.ports import LLMClient, SourceFiles, TextTemplates
 from hw_checker.services.fixing import applying_assignments, fix_target
 from hw_checker.services.review_policy import role_policy
-from hw_checker.services.student_files import TRUNCATED, file_text, llm_usage
+from hw_checker.services.student_files import file_text, llm_usage, numbered_lines
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +49,6 @@ RULES_TEMPLATE = "review_rules.md.j2"
 ID_LENGTH = 16
 MAX_NAME_CHARS = 100
 """A requirement id or file name the model wrote is cut to this length in a dropped line."""
-_LINE_BREAK = re.compile(r"\r\n|\n|\r")
-"""How the validators count lines (`judge.validators.text`): the numbers must match."""
 
 
 @dataclass(frozen=True)
@@ -227,7 +224,7 @@ class ReviewService:
         shown: list[dict[str, str]] = []
         used = 0
         for index, path in enumerate(ordered):
-            text = _numbered(file_text(self._files, root, path, config.max_file_chars))
+            text = numbered_lines(file_text(self._files, root, path, config.max_file_chars))
             if used + len(text) > config.max_review_chars:
                 return shown, ordered[index:]
             shown.append({"path": path, "text": text})
@@ -285,19 +282,6 @@ def _questions(asked: Sequence[PendingRequirement]) -> list[dict[str, object]]:
         }
         for assignment_id, requirements in entries.items()
     ]
-
-
-def _numbered(text: str) -> str:
-    """`text` with each line numbered as the validators count lines (the first is 1); the
-    truncation marker is not a line of the file."""
-    marker = TRUNCATED if text.endswith(TRUNCATED) else ""
-    body = text.removesuffix(TRUNCATED)
-    lines = _LINE_BREAK.split(body)
-    if lines and lines[-1] == "":
-        lines.pop()
-    width = len(str(len(lines)))
-    numbered = "\n".join(f"{number:>{width}}| {line}" for number, line in enumerate(lines, 1))
-    return numbered + marker
 
 
 def _name_matches(path: str, globs: Sequence[str]) -> bool:

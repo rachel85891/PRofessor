@@ -6,6 +6,7 @@ neutralised so the file cannot end its own block. Nothing here logs code or prom
 """
 
 import hashlib
+import re
 from pathlib import Path
 
 from hw_checker.domain import LlmUsage
@@ -18,7 +19,34 @@ CALL_ID_LENGTH = 24
 FILE_CLOSE = "</student_file>"
 """The delimiter that ends a student's file in a prompt."""
 _FILE_CLOSE_NEUTRAL = "<\\/student_file>"
+QUOTE_CLOSE = "</student_quote>"
+"""The delimiter that ends a student's quote in the judge's prompt."""
+_QUOTE_CLOSE_NEUTRAL = "<\\/student_quote>"
 _BOM = "﻿"
+_LINE_BREAK = re.compile(r"\r\n|\n|\r")
+"""How the validators count lines (`judge.validators.text`): the numbers must match."""
+
+
+def normalised_text(files: SourceFiles, root: Path, path: str) -> str:
+    """The whole text of the file at `path` under `root`: decoded as UTF-8 (bad bytes
+    replaced), without a BOM, with CRLF turned into LF. Nothing is cut or neutralised.
+
+    Raises:
+        FixError: the file cannot be read.
+    """
+    text = files.read_bytes(root, path).decode("utf-8", errors="replace")
+    return text.removeprefix(_BOM).replace("\r\n", "\n")
+
+
+def neutralised(text: str) -> str:
+    """`text` with the closing delimiter of a student's file made harmless."""
+    return text.replace(FILE_CLOSE, _FILE_CLOSE_NEUTRAL)
+
+
+def neutralised_data(text: str) -> str:
+    """`text` with both closing delimiters (a file's and a quote's) made harmless: for the
+    judge's prompt, where a student's code appears in a file block and in a quote block."""
+    return neutralised(text).replace(QUOTE_CLOSE, _QUOTE_CLOSE_NEUTRAL)
 
 
 def file_text(files: SourceFiles, root: Path, path: str, max_chars: int) -> str:
@@ -27,11 +55,43 @@ def file_text(files: SourceFiles, root: Path, path: str, max_chars: int) -> str:
     Decoded as UTF-8 (bad bytes replaced), without a BOM, with CRLF turned into LF, cut to
     `max_chars` (then `TRUNCATED` is added), and with the closing delimiter neutralised.
     """
-    text = files.read_bytes(root, path).decode("utf-8", errors="replace")
-    text = text.removeprefix(_BOM).replace("\r\n", "\n")
+    text = normalised_text(files, root, path)
     if len(text) > max_chars:
         text = text[:max_chars] + TRUNCATED
-    return text.replace(FILE_CLOSE, _FILE_CLOSE_NEUTRAL)
+    return neutralised(text)
+
+
+def line_count(text: str) -> int:
+    """How many lines `text` has, counted as the validators count them: CRLF, LF and CR
+    end a line, and a final line break does not add an empty line."""
+    return len(_lines(text))
+
+
+def numbered_lines(text: str, first: int = 1, last: int | None = None) -> str:
+    """The lines `first` to `last` of `text` (the whole text by default), each numbered with
+    its line number in `text` (the first line is 1) as `12| code`, right-aligned to the width
+    of the last number shown. A range outside the text is clamped to it; no line left gives
+    an empty string. A truncation marker ending `text` is kept after the last line, unnumbered
+    (it is not a line of the file), when the window reaches the end.
+    """
+    marker = TRUNCATED if text.endswith(TRUNCATED) else ""
+    lines = _lines(text.removesuffix(TRUNCATED))
+    start = max(first, 1)
+    stop = len(lines) if last is None else min(last, len(lines))
+    if start > stop:
+        return ""
+    width = len(str(stop))
+    numbered = "\n".join(
+        f"{number:>{width}}| {lines[number - 1]}" for number in range(start, stop + 1)
+    )
+    return numbered + (marker if stop == len(lines) else "")
+
+
+def _lines(text: str) -> list[str]:
+    lines = _LINE_BREAK.split(text)
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def llm_usage(run_id: str, role: str, prompt: str, tokens: TokenUsage) -> LlmUsage:

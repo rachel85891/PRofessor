@@ -36,6 +36,7 @@ from hw_checker.domain.assignment import (
     TaskEnd,
     assignments_in_effect,
 )
+from hw_checker.domain.candidate_validation import CandidateValidation
 from hw_checker.domain.checks import (
     CheckDescription,
     CheckInput,
@@ -131,6 +132,7 @@ from hw_checker.domain.fixes import (
     SelfReview,
     VerifyResult,
 )
+from hw_checker.domain.judge_reply import JudgeOutcome, JudgeReply, JudgeVerdictItem
 from hw_checker.domain.proposal import (
     FixProposal,
     Patch,
@@ -218,6 +220,7 @@ __all__ = [
     "BodyFieldNote",
     "BodyFieldOutcome",
     "BranchHead",
+    "CandidateValidation",
     "CaptureFailure",
     "CaptureResult",
     "CheckCondition",
@@ -274,6 +277,9 @@ __all__ = [
     "HttpMethod",
     "HttpProbe",
     "ItemStatus",
+    "JudgeOutcome",
+    "JudgeReply",
+    "JudgeVerdictItem",
     "JudgedFinding",
     "LenientNote",
     "LlmUsage",
