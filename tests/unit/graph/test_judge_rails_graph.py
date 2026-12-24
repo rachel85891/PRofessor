@@ -8,6 +8,7 @@ import pytest
 
 from hw_checker.config.errors import ConfigurationError
 from hw_checker.domain import (
+    Assignment,
     NotEvaluatedReason,
     RepoRunResult,
     RepoRunStatus,
@@ -26,6 +27,8 @@ from tests.unit.domain import builders
 from tests.unit.graph.harness import CATALOG, REPO_IDS, ExplodingChecks, Harness, url
 from tests.unit.graph.rails_data import (
     BAD_QUOTE,
+    CA,
+    CC,
     REWORDED,
     ExplodingValidator,
     QuoteRejectingValidator,
@@ -35,6 +38,7 @@ from tests.unit.graph.rails_data import (
     reviewer_reply,
     with_code,
 )
+from tests.unit.services.judge_data import item
 from tests.unit.services.judge_data import reply as judge_reply
 
 REPO = REPO_IDS[0]
@@ -49,9 +53,10 @@ class Round:
         reviewer: FakeLLMClient,
         judge: FakeLLMClient | None = None,
         validator: FakeCandidateValidator | None = None,
+        catalog: tuple[Assignment, ...] | None = None,
         **limits: Any,
     ) -> None:
-        self.harness = Harness(tmp_path, catalog=with_code(), names=("avigail",))
+        self.harness = Harness(tmp_path, catalog=catalog or with_code(), names=("avigail",))
         self.reviewer = reviewer
         self.judge = judge
         self.validator = validator or QuoteRejectingValidator()
@@ -389,3 +394,50 @@ def test_a_repo_whose_assignment_node_failed_runs_no_validation_judge_or_merge(
     _stream(harness, **rails(reviewer, judge, validator), checks=ExplodingChecks("hw02"))
 
     assert reviewer.calls == [] and judge.calls == [] and validator.calls == []
+
+
+# ---- hold-back reads the effective view
+
+
+def _dependent_round(tmp_path: Path, decision: str) -> Round:
+    """r-c needs r-a; both have a candidate and the judge answers `decision` for r-a's."""
+    catalog = tuple(
+        a.model_copy(
+            update={
+                "requirements": tuple(
+                    r.model_copy(update={"depends_on": ("r-a",)}) if r.id == "r-c" else r
+                    for r in a.requirements
+                )
+            }
+        )
+        for a in with_code()
+    )
+    verdicts = judge_reply(item("c1", decision, reason="Because."), item("c2", "accept"))
+    return Round(
+        tmp_path,
+        FakeLLMClient({"reviewer": [reviewer_reply(CA, CC)]}),
+        FakeLLMClient({"judge": [verdicts]}),
+        catalog=catalog,
+    )
+
+
+def test_a_dependency_the_judge_rejected_does_not_hold_back_its_dependent(
+    tmp_path: Path,
+) -> None:
+    run = _dependent_round(tmp_path, "reject")
+
+    assert set(run.findings(run.stored)) == {"r-a", "r-c"}  # raw: both are placed
+    assert set(run.findings(run.effective)) == {"r-c"}  # r-a was rejected; r-c is not held back
+
+
+def test_a_dependency_the_judge_accepted_holds_back_its_dependent(tmp_path: Path) -> None:
+    run = _dependent_round(tmp_path, "accept")
+
+    assert set(run.findings(run.stored)) == {"r-a"}
+    entry = next(
+        e
+        for r in run.stored.assignment_results
+        for e in r.not_evaluated
+        if e.requirement_id == "r-c"
+    )
+    assert entry.reason is NotEvaluatedReason.DEPENDENCY_FAILED
