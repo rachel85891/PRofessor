@@ -153,6 +153,7 @@ from hw_checker.domain.review import (
     RejectedFinding,
     ReportEdit,
 )
+from hw_checker.domain.reviewer import ReviewerCandidate, ReviewerOutcome, ReviewerReply
 from hw_checker.domain.roster import (
     GitHubRepo,
     Pair,
@@ -324,6 +325,9 @@ __all__ = [
     "ReviewRuleSet",
     "ReviewViolation",
     "ReviewedFiles",
+    "ReviewerCandidate",
+    "ReviewerOutcome",
+    "ReviewerReply",
     "RosterCounts",
     "RosterEntry",
     "RosterReportRow",

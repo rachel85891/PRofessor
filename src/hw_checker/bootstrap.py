@@ -92,6 +92,7 @@ from hw_checker.services.fixing import FixerConfig, FixService
 from hw_checker.services.publishing import PublishService
 from hw_checker.services.repo_fetch import RepoFetchService
 from hw_checker.services.reports import ReportService
+from hw_checker.services.reviewing import ReviewerConfig, ReviewService
 from hw_checker.services.roster import RosterService
 from hw_checker.services.run_record import RunRecordService
 from hw_checker.services.status import StatusService
@@ -111,7 +112,7 @@ COURSE_PROMPTS = "prompts"
 """A course's own prompt frames, used instead of the package's (ADR 0023)."""
 
 _STUDIO_RESOURCES = ExitStack()
-"""What Studio's graph keeps open for the server's life (the fixer's LLM client)."""
+"""What Studio's graph keeps open for the server's life (the round's LLM client)."""
 atexit.register(_STUDIO_RESOURCES.close)
 
 TRACING_SWITCHES = ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING")
@@ -119,11 +120,13 @@ TRACING_KEYS = ("LANGSMITH_API_KEY", "LANGCHAIN_API_KEY")
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
-def build_graph_services(settings: Settings, fixer_llm: LLMClient | None = None) -> GraphServices:
+def build_graph_services(settings: Settings, round_llm: LLMClient | None = None) -> GraphServices:
     """Create every adapter from `settings` and the services over them.
 
-    Brings the database to the latest schema first. The fixer runs only with `fixer_llm`
-    (from `open_fixer_llm`, which is None when `fixer.enabled` is off); its caller closes it.
+    Brings the database to the latest schema first. The fixer and the reviewer share the one
+    `round_llm` (from `open_round_llm`, which is None when both are off; its caller closes
+    it): the fixer runs only with `fixer.enabled`, the reviewer only with
+    `judge_rails.enabled`.
 
     Raises:
         StorageError: the database cannot be migrated.
@@ -142,12 +145,14 @@ def build_graph_services(settings: Settings, fixer_llm: LLMClient | None = None)
     checker = DeterministicRequirementChecker(registry)
     checks = DeterministicCheckService(checker, git_client, LocalArchitectureEvidenceReader())
     assignment_source = YamlAssignmentSource(settings.assignments_dir, settings.course_dir)
+    course = assignment_source.load_course()
+    templates = JinjaTextTemplates(TEMPLATES_DIR, settings.course_dir / COURSE_PROMPTS)
     fixing = (
         FixService(
-            fixer_llm,
+            round_llm,
             git_client,
             LocalSourceFiles(),
-            JinjaTextTemplates(TEMPLATES_DIR, settings.course_dir / COURSE_PROMPTS),
+            templates,
             storage.proposals,
             report_writer,
             clock,
@@ -155,9 +160,14 @@ def build_graph_services(settings: Settings, fixer_llm: LLMClient | None = None)
             checks,
             workspace / RUNS_FOLDER,
             fixer_config(settings),
-            assignment_source.load_course(),
+            course,
         )
-        if fixer_llm is not None
+        if round_llm is not None and settings.fixer.enabled
+        else None
+    )
+    reviewing = (
+        ReviewService(round_llm, LocalSourceFiles(), templates, reviewer_config(settings), course)
+        if round_llm is not None and settings.judge_rails.enabled
         else None
     )
     return GraphServices(
@@ -193,6 +203,7 @@ def build_graph_services(settings: Settings, fixer_llm: LLMClient | None = None)
             commit_author_configured=bool(git.commit_author_name and git.commit_author_email),
         ),
         fixing=fixing,
+        reviewing=reviewing,
     )
 
 
@@ -375,13 +386,17 @@ def fixer_config(settings: Settings) -> FixerConfig:
 
     An empty `llm.role_providers` is left out, so a setup with no routing keeps the salt
     it had before the setting existed and its cached replies stay valid; a routed role
-    changes the replies, so a non-empty map stays in.
+    changes the replies, so a non-empty map stays in. The reviewer role's entries in the
+    per-role maps are left out too (the fixer never calls it), so setting up the reviewer
+    does not make the seat pay again for the cached fixer replies.
     """
     fixer: FixerSettings = settings.fixer
     llm = settings.llm
     llm_shaping = _without_secrets(llm.model_dump(exclude=LLM_SETTINGS_NOT_SHAPING_REPLIES))
-    if not llm.role_providers and isinstance(llm_shaping, dict):
-        del llm_shaping["role_providers"]
+    if isinstance(llm_shaping, dict):
+        _without_other_roles(llm_shaping)
+        if not llm_shaping["role_providers"]:
+            del llm_shaping["role_providers"]
     shaping = {"fixer": fixer.model_dump(mode="json"), "llm": llm_shaping}
     salt = hashlib.sha256(json.dumps(shaping, sort_keys=True, default=str).encode()).hexdigest()
     return FixerConfig(
@@ -399,6 +414,41 @@ def fixer_config(settings: Settings) -> FixerConfig:
         reply_attempts=fixer.reply_attempts,
         cache_salt=salt,
     )
+
+
+PER_ROLE_LLM_SETTINGS = (
+    "role_providers",
+    "role_max_prompt_chars",
+    "role_max_output_tokens",
+    "role_output_modes",
+)
+"""The `llm` settings that map a role to a value of its own."""
+NOT_THE_FIXERS_ROLE = "reviewer"
+"""The role whose entries in `PER_ROLE_LLM_SETTINGS` never shape a fixer reply."""
+
+
+def reviewer_config(settings: Settings) -> ReviewerConfig:
+    """The review service's configuration, from `judge_rails` and the reviewer role's prompt
+    limit."""
+    rails = settings.judge_rails
+    return ReviewerConfig(
+        max_review_chars=rails.max_review_chars,
+        max_file_chars=rails.max_file_chars,
+        max_prompt_chars=settings.llm.role_prompt_limit("reviewer"),
+        source_suffixes=rails.source_suffixes,
+        ignored_globs=rails.ignored_globs,
+        skip_dirs=rails.skip_dirs,
+        max_findings_per_repo=rails.max_findings_per_repo,
+        reply_attempts=rails.reply_attempts,
+    )
+
+
+def _without_other_roles(llm_shaping: dict[str, Any]) -> None:
+    """Remove the reviewer's entry from each per-role map of the `llm` dump, in place."""
+    for name in PER_ROLE_LLM_SETTINGS:
+        llm_shaping[name] = {
+            role: value for role, value in llm_shaping[name].items() if role != NOT_THE_FIXERS_ROLE
+        }
 
 
 def _without_secrets(value: object) -> object:
@@ -422,18 +472,19 @@ def fixer_cache(settings: Settings) -> SqliteCache[object] | None:
 
 
 def build_round_graph_from_settings(
-    settings: Settings, checkpointer: Checkpointer = None, fixer_llm: LLMClient | None = None
+    settings: Settings, checkpointer: Checkpointer = None, round_llm: LLMClient | None = None
 ) -> RoundGraph:
     """Build the round graph, with one node per assignment in the catalog as it is now.
 
-    `fixer_llm` (from `open_fixer_llm`) turns the fixer on; its caller closes it.
+    `round_llm` (from `open_round_llm`) turns on the fixer and the reviewer, each when its own
+    setting is on; its caller closes it.
 
     Raises:
         InvalidAssignmentError: the assignment data cannot be loaded.
         StorageError: the database cannot be migrated.
         ExecutionEnvironmentError: Docker cannot be reached.
     """
-    services = build_graph_services(settings, fixer_llm)
+    services = build_graph_services(settings, round_llm)
     return build_round_graph(
         services.assignments.list_assignments(),
         services,
@@ -464,7 +515,7 @@ def studio_authoring_graph() -> AuthoringGraph:
 def studio_graph() -> RoundGraph:
     """The `round` graph for LangGraph Studio (`langgraph.json`), built once per server start.
 
-    It has no checkpointer: the dev server supplies its own. The fixer's LLM client opens
+    It has no checkpointer: the dev server supplies its own. The round's LLM client opens
     on its first call and closes when the server process exits.
 
     Raises:
@@ -473,8 +524,8 @@ def studio_graph() -> RoundGraph:
     require_tracing_off()
     settings = load_settings()
     configure_logging(settings)
-    fixer_llm = _STUDIO_RESOURCES.enter_context(open_fixer_llm(settings))
-    return build_round_graph_from_settings(settings, fixer_llm=fixer_llm)
+    round_llm = _STUDIO_RESOURCES.enter_context(open_round_llm(settings))
+    return build_round_graph_from_settings(settings, round_llm=round_llm)
 
 
 def require_tracing_off(environ: Mapping[str, str] = os.environ) -> None:
@@ -534,10 +585,11 @@ def domain_state_types() -> tuple[type, ...]:
 
 
 @contextmanager
-def open_fixer_llm(settings: Settings) -> Iterator[LLMClient | None]:
-    """The fixer's LLM client for one round or command: None when `fixer.enabled` is off.
+def open_round_llm(settings: Settings) -> Iterator[LLMClient | None]:
+    """The LLM client the round's fixer and reviewer share, for one round or command: None
+    when neither `fixer.enabled` nor `judge_rails.enabled` is on.
 
-    The client opens on its first call, so a command that never reaches the fixer (such as
+    The client opens on its first call, so a command that never reaches them (such as
     `review` or `approve`) starts nothing, and it is always closed when the block ends, on
     error too, so no Copilot process is left behind.
 
@@ -545,7 +597,7 @@ def open_fixer_llm(settings: Settings) -> Iterator[LLMClient | None]:
         ConfigurationError: some role uses OpenRouter and `HW_CHECKER_LLM__API_KEY` is not
             set (checked here, before any repo is checked).
     """
-    if not settings.fixer.enabled:
+    if not (settings.fixer.enabled or settings.judge_rails.enabled):
         yield None
         return
     if "openrouter" in settings.llm.providers_in_use():

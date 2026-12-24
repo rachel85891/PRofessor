@@ -24,6 +24,7 @@ from hw_checker.config.settings import (
     DatabaseSettings,
     FixerSettings,
     GitHubSettings,
+    JudgeRailsSettings,
     LlmSettings,
     RunnerSettings,
     Settings,
@@ -261,7 +262,7 @@ FIXER_ON = Settings(
 
 
 def test_no_fixer_client_when_the_fixer_is_off(counting: type[CountingClient]) -> None:
-    with bootstrap.open_fixer_llm(Settings()) as client:
+    with bootstrap.open_round_llm(Settings()) as client:
         assert client is None
 
     assert counting.opened == 0
@@ -270,7 +271,7 @@ def test_no_fixer_client_when_the_fixer_is_off(counting: type[CountingClient]) -
 def test_the_fixer_client_opens_on_its_first_call_once_and_always_closes(
     counting: type[CountingClient],
 ) -> None:
-    with bootstrap.open_fixer_llm(FIXER_ON) as client:
+    with bootstrap.open_round_llm(FIXER_ON) as client:
         assert client is not None
         assert counting.opened == 0
         client.complete("fixer", "p", Pong)
@@ -280,7 +281,7 @@ def test_the_fixer_client_opens_on_its_first_call_once_and_always_closes(
 
 
 def test_the_fixer_client_closes_when_the_round_fails(counting: type[CountingClient]) -> None:
-    with pytest.raises(RuntimeError), bootstrap.open_fixer_llm(FIXER_ON) as client:
+    with pytest.raises(RuntimeError), bootstrap.open_round_llm(FIXER_ON) as client:
         assert client is not None
         client.complete("fixer", "p", Pong)
         raise RuntimeError("the round failed")
@@ -291,7 +292,7 @@ def test_the_fixer_client_closes_when_the_round_fails(counting: type[CountingCli
 def test_a_fixer_client_that_was_never_called_starts_nothing(
     counting: type[CountingClient],
 ) -> None:
-    with bootstrap.open_fixer_llm(FIXER_ON):
+    with bootstrap.open_round_llm(FIXER_ON):
         pass
 
     assert (counting.opened, counting.closed) == (0, 0)
@@ -306,7 +307,7 @@ def test_the_openrouter_fixer_without_a_key_fails_before_the_round(
 
     with (
         pytest.raises(ConfigurationError, match="HW_CHECKER_LLM__API_KEY"),
-        bootstrap.open_fixer_llm(settings),
+        bootstrap.open_round_llm(settings),
     ):
         pass
 
@@ -815,7 +816,7 @@ def test_the_fixer_needs_the_key_when_a_routed_role_uses_openrouter(
 
     with (
         pytest.raises(ConfigurationError, match="HW_CHECKER_LLM__API_KEY"),
-        bootstrap.open_fixer_llm(settings),
+        bootstrap.open_round_llm(settings),
     ):
         pytest.fail("the block must not run")
 
@@ -823,7 +824,7 @@ def test_the_fixer_needs_the_key_when_a_routed_role_uses_openrouter(
 def test_the_fixer_needs_no_key_when_no_role_uses_openrouter(
     counting: type[CountingClient],
 ) -> None:
-    with bootstrap.open_fixer_llm(FIXER_ON) as client:
+    with bootstrap.open_round_llm(FIXER_ON) as client:
         assert client is not None
 
 
@@ -868,3 +869,157 @@ def test_the_default_fixer_cache_salt_is_the_one_from_before_routing() -> None:
 @pytest.mark.parametrize("role", ["fixer", "judge"])
 def test_routing_a_role_elsewhere_changes_the_fixer_cache_salt(role: str) -> None:
     assert _salt_with(role_providers={role: "copilot"}) != DEFAULT_FIXER_CACHE_SALT
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("role_providers", {"reviewer": "openrouter"}),
+        ("role_max_prompt_chars", {"reviewer": 80_000}),
+        ("role_max_output_tokens", {"reviewer": 9_000}),
+        ("role_output_modes", {"reviewer": "json_prompt"}),
+    ],
+)
+def test_a_reviewer_entry_in_a_per_role_map_keeps_the_fixer_cache_salt(
+    name: str, value: dict[str, Any]
+) -> None:
+    assert _salt_with(**{name: value}) == DEFAULT_FIXER_CACHE_SALT
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("role_providers", {"fixer": "copilot"}),
+        ("role_max_prompt_chars", {"fixer": 80_000}),
+        ("role_max_output_tokens", {"fixer": 9_000}),
+        ("role_output_modes", {"fixer": "json_prompt"}),
+    ],
+)
+def test_a_fixer_entry_in_a_per_role_map_changes_the_fixer_cache_salt(
+    name: str, value: dict[str, Any]
+) -> None:
+    assert _salt_with(**{name: value}) != DEFAULT_FIXER_CACHE_SALT
+
+
+RAILS_ON = Settings(
+    judge_rails=JudgeRailsSettings(enabled=True),
+    llm=LlmSettings(provider="copilot", student_code_approved=True),
+)
+
+
+def test_no_round_client_when_the_fixer_and_the_judge_rails_are_both_off(
+    counting: type[CountingClient],
+) -> None:
+    with bootstrap.open_round_llm(Settings()) as client:
+        assert client is None
+
+    assert counting.opened == 0
+
+
+def test_the_judge_rails_alone_open_the_round_client(counting: type[CountingClient]) -> None:
+    with bootstrap.open_round_llm(RAILS_ON) as client:
+        assert client is not None
+        client.complete("reviewer", "p", Pong)
+
+    assert (counting.opened, counting.closed) == (1, 1)
+
+
+def test_the_openrouter_judge_rails_without_a_key_fail_before_the_round(
+    counting: type[CountingClient],
+) -> None:
+    settings = RAILS_ON.model_copy(
+        update={"llm": RAILS_ON.llm.model_copy(update={"provider": "openrouter"})}
+    )
+
+    with (
+        pytest.raises(ConfigurationError, match="HW_CHECKER_LLM__API_KEY"),
+        bootstrap.open_round_llm(settings),
+    ):
+        pytest.fail("the block must not run")
+
+
+def _services_settings(tmp_path: Path, base: Settings) -> Settings:
+    return base.model_copy(
+        update={
+            "workspace_dir": tmp_path / "workspace",
+            "assignments_dir": REPO_ROOT / "assignments",
+            "course_dir": REPO_ROOT / "course",
+            "storage": StorageSettings(
+                database_url=f"sqlite:///{(tmp_path / 'db.sqlite').as_posix()}"
+            ),
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("fixer", "rails", "expect_fixing", "expect_reviewing"),
+    [(False, False, False, False), (True, False, True, False), (False, True, False, True)],
+)
+def test_each_service_is_built_only_when_its_own_setting_is_on(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fixer: bool,
+    rails: bool,
+    expect_fixing: bool,
+    expect_reviewing: bool,
+) -> None:
+    monkeypatch.setattr(bootstrap, "_connect_docker", lambda runner: object())
+    settings = _services_settings(
+        tmp_path,
+        Settings(
+            fixer=FixerSettings(enabled=fixer),
+            judge_rails=JudgeRailsSettings(enabled=rails),
+            llm=LlmSettings(provider="copilot", student_code_approved=True),
+        ),
+    )
+
+    services = bootstrap.build_graph_services(settings, FakeLLMClient())
+
+    assert (services.fixing is not None, services.reviewing is not None) == (
+        expect_fixing,
+        expect_reviewing,
+    )
+
+
+def test_the_fixer_and_the_reviewer_share_one_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bootstrap, "_connect_docker", lambda runner: object())
+    settings = _services_settings(
+        tmp_path,
+        Settings(
+            fixer=FixerSettings(enabled=True),
+            judge_rails=JudgeRailsSettings(enabled=True),
+            llm=LlmSettings(provider="copilot", student_code_approved=True),
+        ),
+    )
+    shared = FakeLLMClient()
+
+    services = bootstrap.build_graph_services(settings, shared)
+
+    assert services.fixing is not None and services.reviewing is not None
+    # No public accessor: the services hold the client they were given.
+    assert services.fixing._llm is shared
+    assert services.reviewing._llm is shared
+
+
+def test_a_round_graph_with_the_rails_on_has_the_review_node(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bootstrap, "_connect_docker", lambda runner: object())
+    settings = _services_settings(tmp_path, RAILS_ON)
+
+    graph = bootstrap.build_round_graph_from_settings(settings, round_llm=FakeLLMClient())
+
+    assert "check_repo:review_repo" in graph.get_graph(xray=True).nodes
+
+
+def test_the_reviewer_config_uses_the_reviewer_roles_prompt_limit() -> None:
+    llm = LlmSettings(max_prompt_chars=60_000, role_max_prompt_chars={"reviewer": 80_000})
+    rails = JudgeRailsSettings(max_review_chars=40_000, reply_attempts=3, max_findings_per_repo=7)
+
+    config = bootstrap.reviewer_config(Settings(judge_rails=rails, llm=llm))
+
+    assert (config.max_prompt_chars, config.max_review_chars) == (80_000, 40_000)
+    assert (config.reply_attempts, config.max_findings_per_repo) == (3, 7)
+    assert config.source_suffixes == rails.source_suffixes

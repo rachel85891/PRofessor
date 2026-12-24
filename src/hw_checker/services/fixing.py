@@ -57,13 +57,13 @@ from hw_checker.ports import (
     SourceFiles,
     TextTemplates,
 )
-from hw_checker.ports.llm import TokenUsage
 from hw_checker.services.dependencies import hold_back_dependents
 from hw_checker.services.deterministic_checks import DETERMINISTIC_KINDS, DeterministicCheckService
 from hw_checker.services.execution import ExecutionService
 from hw_checker.services.fix_edits import EditRules, apply_edits, fallback_edit
 from hw_checker.services.fix_review import Allowances, judge, numbered_rules, repo_code
 from hw_checker.services.review_policy import role_policy
+from hw_checker.services.student_files import file_text, llm_usage
 
 logger = logging.getLogger(__name__)
 
@@ -93,11 +93,8 @@ NOTHING_TO_CHANGE = "The fixer found nothing to change, so there is no branch an
 ALL_REJECTED = "No PR: every edit the fixer planned was rejected ({reasons})."
 FIX_LABEL = "--fix"
 """Added to the repo id for the recheck's logs and containers: `<repo_id>--fix<attempt>`."""
-TRUNCATED = "\n... (cut here: the file is longer)"
-CALL_ID_LENGTH = 24
 MAX_REJECTED_REASON_CHARS = 200
 """A rejected edit's reason is cut to this length in the repo report."""
-_FILE_CLOSE = "</student_file>"
 _RESPONSE_CLOSE = "</app_response>"
 _LOG_CLOSE = "</app_log>"
 _DIFF_CLOSE = "</student_diff>"
@@ -234,7 +231,7 @@ class FixService:
         )
         plan, tokens = self._llm.complete_with_usage(FIXER_ROLE, prompt, FixPlan)
         logger.info("Fix plan, attempt %d: %d edits", attempt, len(plan.edits))
-        return plan, self._usage(run_id, FIXER_ROLE, prompt, tokens)
+        return plan, llm_usage(run_id, FIXER_ROLE, prompt, tokens)
 
     def plan_prompt(
         self,
@@ -255,7 +252,10 @@ class FixService:
         root = workspace.working_copy
         paths = self._files.list_files(root, frozenset(self._config.skip_dirs))
         selected = self._shown_paths(paths, assignments)
-        shown = [{"path": path, "text": self._file_text(root, path)} for path in selected]
+        shown = [
+            {"path": path, "text": file_text(self._files, root, path, self._config.max_file_chars)}
+            for path in selected
+        ]
         applying = applying_assignments(assignments, results)
         values: dict[str, object] = {
             "course": self._course.profile,
@@ -420,7 +420,7 @@ class FixService:
             },
         )
         review, tokens = self._llm.complete_with_usage(JUDGE_ROLE, prompt, SelfReview)
-        return review, self._usage(run_id, JUDGE_ROLE, prompt, tokens)
+        return review, llm_usage(run_id, JUDGE_ROLE, prompt, tokens)
 
     def remove_violations(
         self,
@@ -704,7 +704,7 @@ class FixService:
         )
         opening_prefix = pr_format.opening
         text, tokens = self._llm.complete_with_usage(WRITER_ROLE, prompt, PullRequestText)
-        usages = [self._usage(run_id, WRITER_ROLE, prompt, tokens)]
+        usages = [llm_usage(run_id, WRITER_ROLE, prompt, tokens)]
         check = TextCheck(
             groups=groups,
             counts={key: len(listed) for key, listed in entries.items()},
@@ -720,7 +720,7 @@ class FixService:
         if problems:
             retry = prompt + WRITER_FEEDBACK + "".join(f"- {problem}\n" for problem in problems)
             text, tokens = self._llm.complete_with_usage(WRITER_ROLE, retry, PullRequestText)
-            usages.append(self._usage(run_id, WRITER_ROLE, retry, tokens))
+            usages.append(llm_usage(run_id, WRITER_ROLE, retry, tokens))
             problems = _text_problems(text, check)
         if problems:
             raise LLMOutputError("The writer's PR text is unusable: " + "; ".join(problems))
@@ -899,13 +899,6 @@ class FixService:
         }
         return used or dict(styles)
 
-    def _file_text(self, root: Path, path: str) -> str:
-        text = self._files.read_bytes(root, path).decode("utf-8", errors="replace")
-        text = text.removeprefix("﻿").replace("\r\n", "\n")
-        if len(text) > self._config.max_file_chars:
-            text = text[: self._config.max_file_chars] + TRUNCATED
-        return text.replace(_FILE_CLOSE, "<\\/student_file>")
-
     def _data_files(self, paths: Sequence[str]) -> set[str]:
         return {
             path
@@ -919,17 +912,6 @@ class FixService:
     def _matches(path: str, globs: Sequence[str]) -> bool:
         name = PurePosixPath(path).name
         return any(fnmatch.fnmatch(name, glob) for glob in globs)
-
-    @staticmethod
-    def _usage(run_id: str, role: str, prompt: str, tokens: TokenUsage) -> LlmUsage:
-        call_id = hashlib.sha256(f"{role}\n{prompt}".encode()).hexdigest()[:CALL_ID_LENGTH]
-        return LlmUsage(
-            run_id=run_id,
-            call_id=call_id,
-            role=role,
-            input_tokens=tokens.input_tokens,
-            output_tokens=tokens.output_tokens,
-        )
 
 
 def applying_assignments(

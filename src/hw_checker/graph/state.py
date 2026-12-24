@@ -11,6 +11,7 @@ from hw_checker.domain import (
     AssignmentResult,
     ExecutionResult,
     FetchedRepo,
+    Finding,
     FixOutcome,
     LlmUsage,
     PublishRecord,
@@ -92,6 +93,12 @@ class RepoState(RepoInput, RepoOutput):
     execution: NotRequired[ExecutionResult]
     assignment_results: Annotated[list[AssignmentResult], replace_results]
     errors: Annotated[list[str], operator.add]
+    review_candidates: NotRequired[list[Finding]]
+    """The reviewer's candidate findings (source `llm`), for the judge rails (ADR 0025)."""
+    reviewed_ids: NotRequired[list[str]]
+    """The requirement ids the reviewer looked at."""
+    review_dropped: NotRequired[list[str]]
+    """One line per candidate the reviewer proposed that could not become a finding."""
 
 
 class RoundInput(TypedDict):
