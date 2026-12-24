@@ -4,10 +4,6 @@ state, and a graph that is today's graph when the rails are off."""
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-from hw_checker.adapters.jinja_templates import JinjaTextTemplates
-from hw_checker.adapters.local_files import LocalSourceFiles
 from hw_checker.domain import (
     Assignment,
     FindingSource,
@@ -20,13 +16,11 @@ from hw_checker.domain.errors import LLMError, LLMOutputError
 from hw_checker.graph import build_repo_graph
 from hw_checker.graph.assignment import assignment_node_name
 from hw_checker.graph.state import RepoInput
-from hw_checker.prompts import TEMPLATES_DIR
-from hw_checker.services.reviewing import ReviewService
 from tests.fakes.llm import FAKE_USAGE, FakeLLMClient
 from tests.unit.domain import builders
 from tests.unit.graph.harness import CATALOG, REPO_IDS, Harness, url
-from tests.unit.services.fixer_data import COURSE
-from tests.unit.services.reviewer_data import candidate, config
+from tests.unit.graph.rails_data import rails
+from tests.unit.services.reviewer_data import candidate
 
 CODE_1 = builders.requirement(
     id="hw01-null-check", kind=RequirementKind.CODE, severity=Severity.MAJOR
@@ -44,6 +38,9 @@ TODAYS_NODES = {
 }
 
 
+AFTER_REVIEW = ("validate_findings", "judge_findings", "merge_findings")
+
+
 def _with_code(catalog: tuple[Assignment, ...]) -> tuple[Assignment, ...]:
     code = {"hw01": CODE_1, "hw02": CODE_2}
     return tuple(
@@ -56,14 +53,10 @@ def _reply(*candidates: Any) -> ReviewerReply:
     return ReviewerReply(candidates=tuple(candidates), checked=("hw01-null-check", "hw02-layers"))
 
 
-def _reviewing(llm: FakeLLMClient, **limits: Any) -> ReviewService:
-    return ReviewService(
-        llm,
-        LocalSourceFiles(),
-        JinjaTextTemplates(TEMPLATES_DIR),
-        config(**limits),
-        COURSE,
-    )
+def _rails(llm: FakeLLMClient, **limits: Any) -> dict[str, Any]:
+    """The reviewer over `llm`, with a validator that accepts all and a judge that decides
+    nothing (these tests are about the reviewer node)."""
+    return rails(llm, **limits)
 
 
 def _repo_input(repo_id: str = REPO_IDS[0]) -> RepoInput:
@@ -77,7 +70,7 @@ def _repo_input(repo_id: str = REPO_IDS[0]) -> RepoInput:
 
 
 def _updates(harness: Harness, llm: FakeLLMClient | None, **limits: Any) -> list[dict[str, Any]]:
-    services = harness.services(reviewing=_reviewing(llm, **limits) if llm else None)
+    services = harness.services(**(_rails(llm, **limits) if llm else {}))
     graph = build_repo_graph(harness.catalog, services)
     return [
         update
@@ -102,13 +95,14 @@ def test_with_reviewing_there_is_one_more_node_between_the_assignments_and_hold_
     tmp_path: Path,
 ) -> None:
     harness = Harness(tmp_path, catalog=_with_code(CATALOG))
-    services = harness.services(reviewing=_reviewing(FakeLLMClient()))
+    services = harness.services(**_rails(FakeLLMClient()))
 
     graph = build_repo_graph(harness.catalog, services).get_graph()
 
-    assert set(graph.nodes) == TODAYS_NODES | {"review_repo"}
+    assert set(graph.nodes) == TODAYS_NODES | {"review_repo", *AFTER_REVIEW}
     edges = {(edge.source, edge.target) for edge in graph.edges}
-    assert ("review_repo", "hold_back_dependents") in edges
+    assert ("review_repo", "validate_findings") in edges
+    assert ("merge_findings", "hold_back_dependents") in edges
     assert all((assignment_node_name(a.id), "review_repo") in edges for a in CATALOG)
     assert (assignment_node_name("hw01"), "hold_back_dependents") not in edges
 
@@ -171,7 +165,7 @@ def test_the_round_makes_one_reviewer_call_per_repo(tmp_path: Path) -> None:
     llm = FakeLLMClient({"reviewer": [_reply()]})
     harness = Harness(tmp_path, catalog=_with_code(CATALOG))
 
-    harness.run(harness.graph(reviewing=_reviewing(llm)))
+    harness.run(harness.graph(**_rails(llm)))
 
     assert [call.role for call in llm.calls] == ["reviewer"] * len(REPO_IDS)
 
@@ -180,7 +174,7 @@ def test_the_reviewers_tokens_are_in_the_rounds_summary(tmp_path: Path) -> None:
     llm = FakeLLMClient({"reviewer": [_reply()]})
     harness = Harness(tmp_path, catalog=_with_code(CATALOG), names=("avigail",))
 
-    output = harness.run(harness.graph(reviewing=_reviewing(llm)))
+    output = harness.run(harness.graph(**_rails(llm)))
 
     summary = output["summary"]
     assert (summary.llm_calls, summary.llm_input_tokens, summary.llm_output_tokens) == (
@@ -198,7 +192,7 @@ def test_a_reviewer_failure_leaves_the_repos_status_and_results_unchanged(
     llm = FakeLLMClient(errors={"reviewer": LLMError("the seat is used up")})
     harness = Harness(tmp_path / "b", catalog=_with_code(CATALOG))
 
-    output = harness.run(harness.graph(reviewing=_reviewing(llm)))
+    output = harness.run(harness.graph(**_rails(llm)))
 
     for repo_id in REPO_IDS:
         run = harness.repo_run(repo_id)
@@ -214,7 +208,7 @@ def test_an_unparseable_reply_is_asked_again_up_to_the_reply_attempts(tmp_path: 
     llm = FakeLLMClient({"reviewer": [LLMOutputError("not json"), _reply()]})
     harness = Harness(tmp_path, catalog=_with_code(CATALOG), names=("avigail",))
 
-    output = harness.run(harness.graph(reviewing=_reviewing(llm, reply_attempts=2)))
+    output = harness.run(harness.graph(**_rails(llm, reply_attempts=2)))
 
     assert len(llm.calls) == 2
     assert output.get("round_errors", []) == []
@@ -224,7 +218,7 @@ def test_an_unparseable_reply_every_time_is_one_round_error(tmp_path: Path) -> N
     llm = FakeLLMClient(errors={"reviewer": LLMOutputError("not json")})
     harness = Harness(tmp_path, catalog=_with_code(CATALOG), names=("avigail",))
 
-    output = harness.run(harness.graph(reviewing=_reviewing(llm, reply_attempts=2)))
+    output = harness.run(harness.graph(**_rails(llm, reply_attempts=2)))
 
     assert len(llm.calls) == 2
     assert len(output["round_errors"]) == 1
@@ -236,7 +230,7 @@ def test_a_node_that_failed_earlier_skips_the_reviewer(tmp_path: Path) -> None:
 
     llm = FakeLLMClient({"reviewer": [_reply()]})
     harness = Harness(tmp_path, catalog=_with_code(CATALOG), names=("avigail",))
-    services = harness.services(reviewing=_reviewing(llm), checks=ExplodingChecks("hw02"))
+    services = harness.services(**_rails(llm), checks=ExplodingChecks("hw02"))
 
     graph = build_repo_graph(harness.catalog, services)
     list(graph.stream(_repo_input(), stream_mode="updates"))
@@ -244,14 +238,12 @@ def test_a_node_that_failed_earlier_skips_the_reviewer(tmp_path: Path) -> None:
     assert llm.calls == []
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_the_graph_runs_the_same_round_with_or_without_candidates(
-    tmp_path: Path, enabled: bool
-) -> None:
+def test_without_the_rails_a_candidate_never_reaches_the_results(tmp_path: Path) -> None:
     llm = FakeLLMClient({"reviewer": [_reply(candidate(requirement_id="hw01-null-check"))]})
     harness = Harness(tmp_path, catalog=_with_code(CATALOG), names=("avigail",))
 
-    harness.run(harness.graph(reviewing=_reviewing(llm) if enabled else None))
+    harness.run(harness.graph())
 
+    assert llm.calls == []
     results = harness.repo_run(REPO_IDS[0]).assignment_results
-    assert all(not r.findings or r.assignment_id != "hw01" for r in results)  # J3 merges later
+    assert all(not result.findings for result in results)
