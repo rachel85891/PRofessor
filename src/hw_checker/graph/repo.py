@@ -3,8 +3,10 @@
 from langgraph.cache.base import BaseCache
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import RetryPolicy
 
 from hw_checker.domain import Assignment, RepoRunResult, RepoRunStatus
+from hw_checker.domain.errors import LLMOutputError
 from hw_checker.graph.assignment import assignment_node_name, build_assignment_graph
 from hw_checker.graph.fix import build_fix_graph
 from hw_checker.graph.guard import Update, guarded
@@ -22,7 +24,10 @@ def build_repo_graph(
 ) -> RepoGraph:
     """Build `fetch_repo → build_and_run → assignment_<id> (in parallel) →
     hold_back_dependents → record_repo → write_report`, then `fix_repo → update_report`
-    when the fixer is on.
+    when the fixer is on. With the judge rails on (`services.reviewing`), `review_repo` runs
+    between the assignment nodes and `hold_back_dependents`: one reviewer call per repo, which
+    leaves its candidate findings in the state (ADR 0025); without it the graph has no such
+    node.
 
     `assignments` is the whole catalog, so every assignment gets a node (ADR 0019); the
     ones outside a round's selection return no result. A failed fetch goes straight to
@@ -59,6 +64,43 @@ def build_repo_graph(
                     selected(state),
                 )
             },
+        )
+
+    def review_repo(state: RepoState) -> Update:
+        reviewing = services.reviewing
+        results = state.get("assignment_results", [])
+        if (
+            reviewing is None
+            or "fetched" not in state
+            or state.get("errors")
+            or not reviewing.pending(selected(state), results)
+        ):
+            return {}
+        repo_id = state["repo"].repo_id
+
+        def review() -> Update:
+            outcome = reviewing.review(
+                state["run_id"], selected(state), results, state["fetched"].working_copy
+            )
+            update: Update = {
+                "review_candidates": list(outcome.findings),
+                "reviewed_ids": list(outcome.checked),
+                "review_dropped": list(outcome.dropped),
+            }
+            if outcome.usage is not None:
+                update["llm_usage"] = [outcome.usage]
+            return update
+
+        # A reviewer that fails is a round error, like the fixer's: the repo keeps its status
+        # and its results, and the `code` requirements stay awaiting the reviewer.
+        return guarded(
+            "review_repo",
+            state["run_id"],
+            repo_id,
+            review,
+            on_error=lambda message: {"round_errors": [f"{repo_id}: {message}"]},
+            retry_on=lambda error: isinstance(error, LLMOutputError),
+            max_attempts=reviewing.reply_attempts,
         )
 
     def hold_back(state: RepoState) -> Update:
@@ -149,7 +191,19 @@ def build_repo_graph(
     for assignment, node_name in zip(assignments, node_names, strict=True):
         builder.add_node(node_name, build_assignment_graph(assignment, services))
         builder.add_edge("build_and_run", node_name)
-    builder.add_edge(node_names or "build_and_run", "hold_back_dependents")
+    if services.reviewing is None:
+        builder.add_edge(node_names or "build_and_run", "hold_back_dependents")
+    else:
+        builder.add_node(
+            "review_repo",
+            review_repo,
+            retry_policy=RetryPolicy(
+                max_attempts=services.reviewing.reply_attempts,
+                retry_on=lambda error: isinstance(error, LLMOutputError),
+            ),
+        )
+        builder.add_edge(node_names or "build_and_run", "review_repo")
+        builder.add_edge("review_repo", "hold_back_dependents")
     builder.add_edge("hold_back_dependents", "record_repo")
     builder.add_edge("record_repo", "write_report")
     if services.fixing is None:

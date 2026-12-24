@@ -23,8 +23,8 @@ from hw_checker.bootstrap import (
     build_round_graph_from_settings,
     open_author_llm,
     open_checkpointer,
-    open_fixer_llm,
     open_llm_client,
+    open_round_llm,
     remove_round_leftovers,
     require_tracing_off,
 )
@@ -204,8 +204,8 @@ def run_round(settings: Settings, args: argparse.Namespace, out: TextIO) -> int:
         round_input["repo_ids"] = args.repo_ids
     if args.limit is not None:
         round_input["limit"] = args.limit
-    with open_checkpointer(settings) as checkpointer, open_fixer_llm(settings) as fixer_llm:
-        graph = build_round_graph_from_settings(settings, checkpointer, fixer_llm)
+    with open_checkpointer(settings) as checkpointer, open_round_llm(settings) as round_llm:
+        graph = build_round_graph_from_settings(settings, checkpointer, round_llm)
         try:
             output: dict[str, Any] = graph.invoke(
                 round_input, {"configurable": {"thread_id": run_id}}
@@ -224,8 +224,8 @@ def review_round(settings: Settings, run_id: str, out: TextIO) -> int:
     Raises:
         HwCheckerError: the graph cannot be built.
     """
-    with open_checkpointer(settings) as checkpointer, open_fixer_llm(settings) as fixer_llm:
-        graph = build_round_graph_from_settings(settings, checkpointer, fixer_llm)
+    with open_checkpointer(settings) as checkpointer, open_round_llm(settings) as round_llm:
+        graph = build_round_graph_from_settings(settings, checkpointer, round_llm)
         interrupts = graph.get_state(_thread(run_id)).interrupts
     if not interrupts:
         print(f"Round {run_id} is not waiting for approval.", file=out)
@@ -248,8 +248,8 @@ def approve_round(settings: Settings, args: argparse.Namespace, out: TextIO) -> 
         approve=tuple(args.approve), decline=tuple(args.decline), notes=dict(args.note)
     )
     config = _thread(args.run_id)
-    with open_checkpointer(settings) as checkpointer, open_fixer_llm(settings) as fixer_llm:
-        graph = build_round_graph_from_settings(settings, checkpointer, fixer_llm)
+    with open_checkpointer(settings) as checkpointer, open_round_llm(settings) as round_llm:
+        graph = build_round_graph_from_settings(settings, checkpointer, round_llm)
         if not graph.get_state(config).interrupts:
             print(f"Round {args.run_id} is not waiting for approval.", file=out)
             return EXIT_FAILED

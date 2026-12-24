@@ -65,6 +65,8 @@ class ReviewerConfig:
     ignored_globs: tuple[str, ...]
     skip_dirs: tuple[str, ...]
     max_findings_per_repo: int
+    reply_attempts: int = 1
+    """Runs of the reviewer step when its reply cannot be parsed (the graph's RetryPolicy)."""
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,11 @@ class ReviewService:
         self._templates = templates
         self._config = config
         self._course = course
+
+    @property
+    def reply_attempts(self) -> int:
+        """How many times the reviewer step runs when its reply cannot be parsed."""
+        return self._config.reply_attempts
 
     def pending(
         self, assignments: Sequence[Assignment], results: Sequence[AssignmentResult]
