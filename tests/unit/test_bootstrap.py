@@ -1046,6 +1046,7 @@ def test_a_round_graph_with_the_rails_on_has_the_validation_judge_and_merge_node
     nodes = graph.get_graph(xray=True).nodes
     for name in ("validate_findings", "judge_findings", "merge_findings"):
         assert f"check_repo:{name}" in nodes
+    assert "write_judge_diff" in nodes
 
 
 def test_the_judge_config_uses_the_judge_roles_prompt_limit() -> None:
