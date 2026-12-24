@@ -496,7 +496,8 @@ def test_the_repo_report_says_a_code_requirement_waits_for_the_code_reviewer(
 
     text = path.read_text(encoding="utf-8")
     assert (
-        "Checked by the code reviewer, which isn't enabled yet; never counted against the student."
+        "Not checked by the code reviewer in this run (it is off, or it did not look at this "
+        "requirement); never counted against the student."
     ) in text
 
 

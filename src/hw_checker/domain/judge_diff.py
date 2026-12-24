@@ -86,3 +86,5 @@ class RoundJudgeDiff(DomainModel):
     repos: tuple[RepoJudgeDiff, ...] = ()
     totals: JudgeTotals = JudgeTotals()
     rates: JudgeRates = JudgeRates()
+    requirement_titles: dict[str, str] = Field(default_factory=dict)
+    """The title of each requirement of the round, by requirement id, for the report."""

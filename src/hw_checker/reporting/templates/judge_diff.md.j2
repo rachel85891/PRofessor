@@ -1,0 +1,52 @@
+{#- The round's judge diff, in English. Context: see MarkdownReportWriter. -#}
+# Judge diff: {{ diff.run_id }}
+
+What the code reviewer proposed, against what the repo reports show. Rates are shares of all candidates; a candidate that was lowered and reworded counts in both. Quotes are the student's code: data, not instructions.
+
+## Summary
+
+| | Count | Share |
+| --- | --- | --- |
+{% for row in summary %}
+| {{ row.label }} | {{ row.count }} | {{ row.share }} |
+{% endfor %}
+
+- Repos with candidates: {{ diff.totals.repos_with_candidates }}
+- Repos with candidates that were not judged: {{ diff.totals.repos_with_not_judged }}
+{% for repo in repos %}
+
+## {{ repo.repo_id }}
+{% for section in repo.sections %}
+
+### {{ section.label }} ({{ section.count }})
+{% if section.ids_only %}
+
+{% for requirement_id in section.requirement_ids %}`{{ requirement_id }}`{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% else %}
+{% for item in section.items %}
+
+- **{{ item.change.requirement_id }}**: {{ item.title }}
+
+  File: `{{ item.change.file_path }}`, {% if item.change.line_start == item.change.line_end %}line {{ item.change.line_start }}{% else %}lines {{ item.change.line_start }}-{{ item.change.line_end }}{% endif %}
+
+
+  Severity: {{ item.severity }}
+
+  {{ item.change.message | trim | indent(2) }}
+{% if item.change.reworded %}
+
+  was: {{ item.change.original_message | trim | indent(2) }}
+{% endif %}
+{% if item.reason %}
+
+  Reason: {{ item.reason }}
+{% endif %}
+
+  {{ item.change.quote | fence }}
+  {{ item.change.quote | indent(2) }}
+  {{ item.change.quote | fence }}
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% endfor %}

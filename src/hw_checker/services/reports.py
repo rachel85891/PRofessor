@@ -1,7 +1,7 @@
 """Report service: writes the reviewer's report for each repo and the round's files."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from hw_checker.domain import (
@@ -12,17 +12,25 @@ from hw_checker.domain import (
     RosterWarning,
     RunSummary,
 )
+from hw_checker.domain.effective_run import effective_run
+from hw_checker.domain.judge_diff import RoundJudgeDiff
+from hw_checker.domain.review import ReportEdit
 from hw_checker.ports import ReportWriter
 from hw_checker.ports.reporting import RepoReport, RoundReport
 
 logger = logging.getLogger(__name__)
 
+JudgeDiffBuilder = Callable[[str, Sequence[RepoRunResult]], RoundJudgeDiff]
+"""Builds a round's judge diff from its run id and repo runs (`judge.diff.build_round_diff`).
+Passed in because a service may not import the judge layer."""
+
 
 class ReportService:
     """Writes the reviewer's reports through the report writer (ADR 0016's pattern)."""
 
-    def __init__(self, writer: ReportWriter) -> None:
+    def __init__(self, writer: ReportWriter, judge_diff: JudgeDiffBuilder | None = None) -> None:
         self._writer = writer
+        self._judge_diff = judge_diff
 
     def write_repo_report(
         self,
@@ -32,20 +40,21 @@ class ReportService:
         assignments: tuple[Assignment, ...],
         partner: str | None = None,
         fix: FixOutcome | None = None,
+        edits: Sequence[ReportEdit] = (),
     ) -> Path:
         """Write the reviewer's report for one repo and return its path.
 
         `assignments` are the round's assignments; they give each requirement its title.
-        `fix` is what the fixer did, when it ran: the proposal, or why there is none.
+        `fix` is what the fixer did, when it ran: the proposal, or why there is none. The
+        report shows the effective findings: the judge's work and `edits` applied; a
+        candidate the judge rejected, or could not check, is only in the judge diff.
 
         Raises:
+            ReviewError: an edit does not fit the repo run's findings.
             StorageError: the report cannot be written.
         """
-        titles = {
-            requirement.id: requirement.title
-            for assignment in assignments
-            for requirement in assignment.requirements
-        }
+        repo_run = effective_run(repo_run, edits)
+        titles = _titles(assignments)
         path = self._writer.write_repo_report(
             RepoReport(
                 run_id=run_id,
@@ -57,6 +66,31 @@ class ReportService:
             )
         )
         logger.info("Repo report written")
+        return path
+
+    def write_judge_diff(
+        self,
+        run_id: str,
+        repo_runs: Sequence[RepoRunResult],
+        assignments: Sequence[Assignment] = (),
+    ) -> Path | None:
+        """Write the round's `judge_diff.md` and return its path.
+
+        Returns None, and writes nothing, when no repo has a candidate or no diff builder
+        was given (the judge rails are off). `assignments` give each requirement its title.
+
+        Raises:
+            StorageError: the file cannot be written.
+        """
+        if self._judge_diff is None:
+            return None
+        diff = self._judge_diff(run_id, repo_runs)
+        if not diff.totals.candidates:
+            return None
+        path = self._writer.write_judge_diff(
+            run_id, diff.model_copy(update={"requirement_titles": _titles(assignments)})
+        )
+        logger.info("Judge diff written: %d candidates", diff.totals.candidates)
         return path
 
     def write_round_report(
@@ -85,3 +119,11 @@ class ReportService:
         return summary.model_copy(
             update={"reports_dir": files.reports_dir, "round_report": files.round_report}
         )
+
+
+def _titles(assignments: Sequence[Assignment]) -> dict[str, str]:
+    return {
+        requirement.id: requirement.title
+        for assignment in assignments
+        for requirement in assignment.requirements
+    }

@@ -7,6 +7,7 @@ Files go to `<runs_dir>/<run_id>/reports/`: `<repo_id>.md` per repo, `round.md` 
 import csv
 import io
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from hw_checker.domain import (
     schema_blocks_probes,
 )
 from hw_checker.domain.errors import StorageError
+from hw_checker.domain.judge_diff import CandidateChange, CandidateOutcome, RoundJudgeDiff
 from hw_checker.domain.run import CONDITION_REASONS
 from hw_checker.ports.reporting import RepoReport, RoundReport, RoundReportFiles
 from hw_checker.reporting.wording import (
@@ -46,6 +48,7 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 REPORTS_FOLDER = "reports"
 ROUND_REPORT = "round.md"
 COUNTS_FILE = "counts.csv"
+JUDGE_DIFF_REPORT = "judge_diff.md"
 SHORT_SHA_LENGTH = 7
 UNKNOWN_REQUIREMENT = "(requirement not in the round's assignments)"
 NOT_SAVED = "not saved"
@@ -67,6 +70,56 @@ CSV_ENCODING = "utf-8-sig"
 """UTF-8 with a BOM, so Excel shows Hebrew names."""
 _BACKTICKS = re.compile(r"`+")
 
+
+@dataclass(frozen=True)
+class _SummaryRow:
+    label: str
+    count: int
+    share: str
+
+
+@dataclass(frozen=True)
+class _DiffItem:
+    change: CandidateChange
+    title: str
+
+    @property
+    def severity(self) -> str:
+        change = self.change
+        if change.lowered:
+            return f"{change.original_severity.value} → {change.severity.value}"
+        return change.severity.value
+
+    @property
+    def reason(self) -> str:
+        """The verdict's reason on one line, for a candidate that was rejected."""
+        rejected = self.change.outcome in _REJECTED
+        return " ".join((self.change.reason or "").split()) if rejected else ""
+
+
+@dataclass(frozen=True)
+class _DiffSection:
+    label: str
+    items: tuple[_DiffItem, ...]
+    ids_only: bool = False
+    """The section lists the requirement ids only (the accepted ones, unchanged)."""
+
+    @property
+    def count(self) -> int:
+        return len(self.items)
+
+    @property
+    def requirement_ids(self) -> list[str]:
+        return [item.change.requirement_id for item in self.items]
+
+
+@dataclass(frozen=True)
+class _DiffRepo:
+    repo_id: str
+    sections: tuple[_DiffSection, ...]
+
+
+_REJECTED = frozenset({CandidateOutcome.REJECTED_BY_VALIDATOR, CandidateOutcome.REJECTED_BY_JUDGE})
 
 _WITHOUT_COUNTS = frozenset({RosterStatus.NOT_STARTED, RosterStatus.NOT_IN_RUN})
 """A repo whose task was not started, or that was not in the run, has no counts to show."""
@@ -215,6 +268,25 @@ class MarkdownReportWriter:
             reports_dir=reports_dir, round_report=round_report, counts_file=counts_file
         )
 
+    def write_judge_diff(self, run_id: str, diff: RoundJudgeDiff) -> Path:
+        """Write `judge_diff.md` for the round and return its path.
+
+        Raises:
+            StorageError: the file cannot be written.
+        """
+        text = self._templates.get_template("judge_diff.md.j2").render(
+            diff=diff,
+            summary=_summary_rows(diff),
+            repos=[
+                _diff_repo(repo.repo_id, repo.candidates, diff)
+                for repo in diff.repos
+                if repo.candidates
+            ],
+        )
+        path = self._reports_dir(run_id) / JUDGE_DIFF_REPORT
+        _write(path, _markdown(text))
+        return path
+
     def write_diff(self, run_id: str, repo_id: str, diff: str) -> Path:
         """Write `<repo_id>.diff` (the proposal's changes, as UTF-8) and return its path.
 
@@ -238,6 +310,60 @@ def code_fence(text: str) -> str:
     """A backtick fence longer than any run of backticks in `text`, so it cannot close early."""
     longest = max((len(run) for run in _BACKTICKS.findall(text)), default=0)
     return "`" * max(3, longest + 1)
+
+
+def _summary_rows(diff: RoundJudgeDiff) -> list[_SummaryRow]:
+    totals, rates = diff.totals, diff.rates
+    rows = [
+        ("Candidates", totals.candidates, None),
+        ("Rejected by the validators", totals.rejected_by_validator, rates.rejected_by_validator),
+        ("Rejected by the judge", totals.rejected_by_judge, rates.rejected_by_judge),
+        ("Lowered", totals.lowered, rates.lowered),
+        ("Reworded", totals.reworded, rates.reworded),
+        ("Accepted unchanged", totals.accepted_unchanged, rates.accepted_unchanged),
+        ("Not judged", totals.not_judged, rates.not_judged),
+    ]
+    return [
+        _SummaryRow(label, count, "" if rate is None else f"{rate:.1%}")
+        for label, count, rate in rows
+    ]
+
+
+def _diff_repo(
+    repo_id: str, candidates: tuple[CandidateChange, ...], diff: RoundJudgeDiff
+) -> _DiffRepo:
+    def items(keep: Callable[[CandidateChange], bool]) -> tuple[_DiffItem, ...]:
+        return tuple(
+            _DiffItem(
+                change, diff.requirement_titles.get(change.requirement_id, UNKNOWN_REQUIREMENT)
+            )
+            for change in candidates
+            if keep(change)
+        )
+
+    def outcome(wanted: CandidateOutcome) -> Callable[[CandidateChange], bool]:
+        return lambda change: change.outcome is wanted
+
+    accepted = CandidateOutcome.ACCEPTED
+    sections = (
+        _DiffSection(
+            "Rejected by the validators", items(outcome(CandidateOutcome.REJECTED_BY_VALIDATOR))
+        ),
+        _DiffSection("Rejected by the judge", items(outcome(CandidateOutcome.REJECTED_BY_JUDGE))),
+        _DiffSection("Lowered", items(lambda change: change.lowered)),
+        _DiffSection("Reworded", items(lambda change: change.reworded)),
+        _DiffSection("Not judged", items(outcome(CandidateOutcome.NOT_JUDGED))),
+        _DiffSection(
+            "Accepted unchanged",
+            items(
+                lambda change: (
+                    change.outcome is accepted and not change.lowered and not change.reworded
+                )
+            ),
+            ids_only=True,
+        ),
+    )
+    return _DiffRepo(repo_id, tuple(section for section in sections if section.items))
 
 
 def _failure(repo_run: RepoRunResult) -> str | None:

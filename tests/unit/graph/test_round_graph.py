@@ -11,6 +11,7 @@ from hw_checker.domain import (
     FailureKind,
     Finding,
     FindingBrief,
+    FindingSource,
     NotEvaluated,
     NotEvaluatedReason,
     RepoRunResult,
@@ -390,6 +391,8 @@ def test_a_requirement_whose_dependency_failed_in_an_earlier_assignment_is_count
             requirement_id=requirement_id,
             assignment_id=assignment_id,
             severity=Severity.CRITICAL,
+            evidence=None,
+            source=FindingSource.DETERMINISTIC,
         )
 
     later = assignment("hw02", 2)
