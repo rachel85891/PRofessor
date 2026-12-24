@@ -47,6 +47,7 @@ from hw_checker.domain import (
     StepStatus,
 )
 from hw_checker.domain.errors import ExecutionEnvironmentError, LLMError, RunnerBusyError
+from hw_checker.judge.diff import build_round_diff
 from hw_checker.ports import LLMClient
 from hw_checker.ports.llm import TokenUsage
 from tests.fakes.llm import FakeLLMClient
@@ -979,6 +980,11 @@ def test_each_service_is_built_only_when_its_own_setting_is_on(
         expect_fixing,
         expect_reviewing,
     )
+    # The reviewer, the validation and the judge are one set (ADR 0025).
+    assert (services.validating is not None, services.judging is not None) == (
+        expect_reviewing,
+        expect_reviewing,
+    )
 
 
 def test_the_fixer_and_the_reviewer_share_one_client(
@@ -998,9 +1004,11 @@ def test_the_fixer_and_the_reviewer_share_one_client(
     services = bootstrap.build_graph_services(settings, shared)
 
     assert services.fixing is not None and services.reviewing is not None
+    assert services.judging is not None
     # No public accessor: the services hold the client they were given.
     assert services.fixing._llm is shared
     assert services.reviewing._llm is shared
+    assert services.judging._llm is shared
 
 
 def test_a_round_graph_with_the_rails_on_has_the_review_node(
@@ -1012,6 +1020,45 @@ def test_a_round_graph_with_the_rails_on_has_the_review_node(
     graph = bootstrap.build_round_graph_from_settings(settings, round_llm=FakeLLMClient())
 
     assert "check_repo:review_repo" in graph.get_graph(xray=True).nodes
+
+
+def test_the_report_and_status_services_get_the_judge_diff_and_the_edits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bootstrap, "_connect_docker", lambda runner: object())
+
+    services = bootstrap.build_graph_services(_services_settings(tmp_path, Settings()))
+
+    # Always built: they write and read nothing without candidates (the rails off).
+    assert services.reports._judge_diff is build_round_diff
+    assert services.status._edits is not None
+    assert services.validating is None and services.judging is None
+
+
+def test_a_round_graph_with_the_rails_on_has_the_validation_judge_and_merge_nodes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bootstrap, "_connect_docker", lambda runner: object())
+    settings = _services_settings(tmp_path, RAILS_ON)
+
+    graph = bootstrap.build_round_graph_from_settings(settings, round_llm=FakeLLMClient())
+
+    nodes = graph.get_graph(xray=True).nodes
+    for name in ("validate_findings", "judge_findings", "merge_findings"):
+        assert f"check_repo:{name}" in nodes
+
+
+def test_the_judge_config_uses_the_judge_roles_prompt_limit() -> None:
+    llm = LlmSettings(max_prompt_chars=60_000, role_max_prompt_chars={"judge": 30_000})
+    rails = JudgeRailsSettings(judge_context_lines=5, reply_attempts=3)
+
+    config = bootstrap.judge_config(Settings(judge_rails=rails, llm=llm))
+
+    assert (config.max_prompt_chars, config.context_lines, config.reply_attempts) == (
+        30_000,
+        5,
+        3,
+    )
 
 
 def test_the_reviewer_config_uses_the_reviewer_roles_prompt_limit() -> None:
