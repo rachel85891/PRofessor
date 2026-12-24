@@ -132,6 +132,7 @@ from hw_checker.domain.fixes import (
     SelfReview,
     VerifyResult,
 )
+from hw_checker.domain.judge_reply import JudgeOutcome, JudgeReply, JudgeVerdictItem
 from hw_checker.domain.proposal import (
     FixProposal,
     Patch,
@@ -276,6 +277,9 @@ __all__ = [
     "HttpMethod",
     "HttpProbe",
     "ItemStatus",
+    "JudgeOutcome",
+    "JudgeReply",
+    "JudgeVerdictItem",
     "JudgedFinding",
     "LenientNote",
     "LlmUsage",
