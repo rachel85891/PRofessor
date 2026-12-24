@@ -9,6 +9,7 @@ from hw_checker.services.fixing import FixService
 from hw_checker.services.publishing import PublishService
 from hw_checker.services.repo_fetch import RepoFetchService
 from hw_checker.services.reports import ReportService
+from hw_checker.services.reviewing import ReviewService
 from hw_checker.services.roster import RosterService
 from hw_checker.services.run_record import RunRecordService
 from hw_checker.services.status import StatusService
@@ -29,3 +30,6 @@ class GraphServices:
     status: StatusService
     fixing: FixService | None = None
     """The fixer; None when `fixer.enabled` is off, and then no repo is fixed."""
+    reviewing: ReviewService | None = None
+    """The code reviewer; None when `judge_rails.enabled` is off, and then the repo graph has
+    no `review_repo` node."""

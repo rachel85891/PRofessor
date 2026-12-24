@@ -494,12 +494,16 @@ def test_the_repo_config_gives_the_fixer_and_the_author_longer_timeouts(tmp_path
     assert llm.role_timeout("judge") == llm.timeout_seconds == 60
 
 
-def test_the_repo_config_gives_only_the_author_larger_limits(tmp_path: Path) -> None:
+def test_the_repo_config_gives_the_author_and_the_reviewer_larger_prompt_limits(
+    tmp_path: Path,
+) -> None:
     llm = load_settings(config_path=DEFAULT_CONFIG_PATH, env_path=tmp_path / ".env").llm
 
     assert (llm.role_prompt_limit("author"), llm.role_output_tokens("author")) == (150000, 16000)
+    assert llm.role_prompt_limit("reviewer") == 80000
     for role in ("reviewer", "judge", "fixer", "writer"):
-        assert llm.role_prompt_limit(role) == llm.max_prompt_chars == 60000
+        if role != "reviewer":
+            assert llm.role_prompt_limit(role) == llm.max_prompt_chars == 60000
         assert llm.role_output_tokens(role) == llm.max_output_tokens == 4096
 
 
