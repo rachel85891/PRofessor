@@ -16,7 +16,9 @@ the order they win; any other blocked dependency gives `dependency_failed`."""
 
 
 def hold_back_dependents(
-    assignments: Sequence[Assignment], results: Sequence[AssignmentResult]
+    assignments: Sequence[Assignment],
+    results: Sequence[AssignmentResult],
+    basis: Sequence[AssignmentResult] | None = None,
 ) -> tuple[AssignmentResult, ...]:
     """`results`, in their order, with every held-back requirement not evaluated.
 
@@ -29,8 +31,12 @@ def hold_back_dependents(
     naming the requirements it needs. A passing requirement is held back too. Only the
     requirements of assignments that have a result count; `depends_on` has no cycles (the
     loader rejects them).
+
+    `basis` is the view the blocked set is read from (the effective results, when the judge
+    rails are on, so a candidate the judge rejected does not block anyone); the requirements
+    held back are still removed from, and added to, `results`. Without it `results` is both.
     """
-    holder = _HoldBack(assignments, results)
+    holder = _HoldBack(assignments, results, results if basis is None else basis)
     return tuple(holder.adjusted(result) for result in results)
 
 
@@ -38,7 +44,10 @@ class _HoldBack:
     """The blocked requirements of one repo, and what each held-back one becomes."""
 
     def __init__(
-        self, assignments: Sequence[Assignment], results: Sequence[AssignmentResult]
+        self,
+        assignments: Sequence[Assignment],
+        results: Sequence[AssignmentResult],
+        basis: Sequence[AssignmentResult],
     ) -> None:
         checked = {result.assignment_id for result in results}
         self._ids_of = {
@@ -52,9 +61,9 @@ class _HoldBack:
             if assignment.id in checked
             for requirement in assignment.requirements
         }
-        self._failed = {f.requirement_id for result in results for f in result.findings}
+        self._failed = {f.requirement_id for result in basis for f in result.findings}
         self._entries = {
-            entry.requirement_id: entry for result in results for entry in result.not_evaluated
+            entry.requirement_id: entry for result in basis for entry in result.not_evaluated
         }
         self._held: dict[str, NotEvaluated | None] = {}
         """Per requirement looked at: its entry when held back, None when it is not."""
