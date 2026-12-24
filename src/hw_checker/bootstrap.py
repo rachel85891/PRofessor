@@ -375,13 +375,17 @@ def fixer_config(settings: Settings) -> FixerConfig:
 
     An empty `llm.role_providers` is left out, so a setup with no routing keeps the salt
     it had before the setting existed and its cached replies stay valid; a routed role
-    changes the replies, so a non-empty map stays in.
+    changes the replies, so a non-empty map stays in. The reviewer role's entries in the
+    per-role maps are left out too (the fixer never calls it), so setting up the reviewer
+    does not make the seat pay again for the cached fixer replies.
     """
     fixer: FixerSettings = settings.fixer
     llm = settings.llm
     llm_shaping = _without_secrets(llm.model_dump(exclude=LLM_SETTINGS_NOT_SHAPING_REPLIES))
-    if not llm.role_providers and isinstance(llm_shaping, dict):
-        del llm_shaping["role_providers"]
+    if isinstance(llm_shaping, dict):
+        _without_other_roles(llm_shaping)
+        if not llm_shaping["role_providers"]:
+            del llm_shaping["role_providers"]
     shaping = {"fixer": fixer.model_dump(mode="json"), "llm": llm_shaping}
     salt = hashlib.sha256(json.dumps(shaping, sort_keys=True, default=str).encode()).hexdigest()
     return FixerConfig(
@@ -399,6 +403,25 @@ def fixer_config(settings: Settings) -> FixerConfig:
         reply_attempts=fixer.reply_attempts,
         cache_salt=salt,
     )
+
+
+PER_ROLE_LLM_SETTINGS = (
+    "role_providers",
+    "role_max_prompt_chars",
+    "role_max_output_tokens",
+    "role_output_modes",
+)
+"""The `llm` settings that map a role to a value of its own."""
+NOT_THE_FIXERS_ROLE = "reviewer"
+"""The role whose entries in `PER_ROLE_LLM_SETTINGS` never shape a fixer reply."""
+
+
+def _without_other_roles(llm_shaping: dict[str, Any]) -> None:
+    """Remove the reviewer's entry from each per-role map of the `llm` dump, in place."""
+    for name in PER_ROLE_LLM_SETTINGS:
+        llm_shaping[name] = {
+            role: value for role, value in llm_shaping[name].items() if role != NOT_THE_FIXERS_ROLE
+        }
 
 
 def _without_secrets(value: object) -> object:

@@ -868,3 +868,33 @@ def test_the_default_fixer_cache_salt_is_the_one_from_before_routing() -> None:
 @pytest.mark.parametrize("role", ["fixer", "judge"])
 def test_routing_a_role_elsewhere_changes_the_fixer_cache_salt(role: str) -> None:
     assert _salt_with(role_providers={role: "copilot"}) != DEFAULT_FIXER_CACHE_SALT
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("role_providers", {"reviewer": "openrouter"}),
+        ("role_max_prompt_chars", {"reviewer": 80_000}),
+        ("role_max_output_tokens", {"reviewer": 9_000}),
+        ("role_output_modes", {"reviewer": "json_prompt"}),
+    ],
+)
+def test_a_reviewer_entry_in_a_per_role_map_keeps_the_fixer_cache_salt(
+    name: str, value: dict[str, Any]
+) -> None:
+    assert _salt_with(**{name: value}) == DEFAULT_FIXER_CACHE_SALT
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("role_providers", {"fixer": "copilot"}),
+        ("role_max_prompt_chars", {"fixer": 80_000}),
+        ("role_max_output_tokens", {"fixer": 9_000}),
+        ("role_output_modes", {"fixer": "json_prompt"}),
+    ],
+)
+def test_a_fixer_entry_in_a_per_role_map_changes_the_fixer_cache_salt(
+    name: str, value: dict[str, Any]
+) -> None:
+    assert _salt_with(**{name: value}) != DEFAULT_FIXER_CACHE_SALT
