@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
+from hw_checker import bootstrap
 from hw_checker.config.errors import ConfigurationError
-from hw_checker.config.settings import JudgeRailsSettings, Settings, load_settings
+from hw_checker.config.settings import REPO_ROOT, JudgeRailsSettings, Settings, load_settings
 
 APPROVED = "llm:\n  provider: copilot\n  student_code_approved: true\n"
 
@@ -23,6 +24,7 @@ def test_the_defaults() -> None:
     assert (rails.max_review_chars, rails.max_file_chars) == (50_000, 12_000)
     assert rails.source_suffixes == (".cs", ".csproj")
     assert (rails.reply_attempts, rails.max_findings_per_repo) == (2, 20)
+    assert rails.judge_context_lines == 8
     assert rails.skip_dirs == Settings().fixer.skip_dirs
     assert rails.ignored_globs == Settings().fixer.ignored_globs
 
@@ -44,8 +46,37 @@ def test_an_unknown_key_is_refused(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "line", ["reply_attempts: 0", "reply_attempts: 6", "max_findings_per_repo: 0"]
+    "line",
+    [
+        "reply_attempts: 0",
+        "reply_attempts: 6",
+        "max_findings_per_repo: 0",
+        "judge_context_lines: -1",
+        "judge_context_lines: 51",
+    ],
 )
 def test_limits_are_bounded(tmp_path: Path, line: str) -> None:
     with pytest.raises(ConfigurationError, match="judge_rails"):
         _load(tmp_path, f"judge_rails:\n  {line}\n")
+
+
+@pytest.mark.parametrize("lines", [0, 8, 50])
+def test_the_judge_context_lines_accept_their_bounds(tmp_path: Path, lines: int) -> None:
+    settings = _load(tmp_path, f"judge_rails:\n  judge_context_lines: {lines}\n")
+
+    assert settings.judge_rails.judge_context_lines == lines
+
+
+REAL_CONFIG_FIXER_CACHE_SALT = (
+    "4d8fd64bf236fb70c58bd5300ff1f2d8f41fcc9ed0f91618bf6c0a7df326b15a"  # pragma: allowlist secret
+)
+
+
+def test_the_repos_config_yaml_keeps_the_fixer_cache_salt() -> None:
+    """A key under `judge_rails` is not an `llm` or fixer setting: the cached fixer replies
+    stay valid."""
+    settings = load_settings(config_path=REPO_ROOT / "config.yaml", env_path=Path("no-such.env"))
+
+    assert settings.judge_rails.judge_context_lines == 8
+    assert settings.judge_rails.enabled is False
+    assert bootstrap.fixer_config(settings).cache_salt == REAL_CONFIG_FIXER_CACHE_SALT

@@ -483,6 +483,8 @@ class JudgeRailsSettings(BaseModel):
     """Calls per repo when the reviewer's reply cannot be parsed (RetryPolicy)."""
     max_findings_per_repo: int = Field(default=20, ge=1)
     """The reviewer's candidates kept per repo: the highest severity, then confidence."""
+    judge_context_lines: int = Field(default=8, ge=0, le=50)
+    """Lines of code the judge sees above and below each candidate's evidence."""
 
 
 class AuthoringSettings(BaseModel):

@@ -313,6 +313,8 @@ judge_rails:
   reply_attempts: 2
   # The reviewer's candidates kept per repo: the highest severity, then confidence.
   max_findings_per_repo: 20
+  # Lines of code the judge sees above and below each candidate's evidence.
+  judge_context_lines: 8
 
 authoring:
   # Adding an assignment (stage 16, assignments/README.md "Adding an assignment"). The author
