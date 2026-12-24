@@ -431,7 +431,7 @@ The provider and the role → model mapping live in configuration (`llm.provider
 - **`openrouter`** (ADR 0020): any OpenAI-compatible endpoint. OpenRouter for development, with provider routing `data_collection: deny`, so no provider that may train on the data is used.
 - **`copilot`** (ADR 0022): the developer's GitHub Copilot seat through the GitHub Copilot SDK. GitHub Models was retired on 2026-07-30. The Copilot runtime is an agent, so every session has no tools, no MCP servers and no permissions, and runs in an empty temporary directory. Each call's session is deleted afterwards, and every prompt counts toward the seat's premium requests.
 
-A role may use its own provider: `llm.role_providers` maps a role to `openrouter` or `copilot`, and a role that is not listed uses `llm.provider` (ADR 0026). The roles that send student code (`llm.student_code_roles`) may only use a provider in `llm.student_code_providers` (default: the Copilot seat), so moving student code to another provider is a deliberate edit. A provider is started only if some role uses it.
+A role may use its own provider: `llm.role_providers` maps a role to `openrouter` or `copilot`, and a role that is not listed uses `llm.provider` (ADR 0026). The roles that send student code (`llm.student_code_roles`) may only use a provider in `llm.student_code_providers` (default: the Copilot seat) when `llm.student_code_approved` is true, so moving student code to another provider is a deliberate edit. A provider is started only if some role uses it.
 
 `python -m hw_checker llm-check` prints the provider and checks the login or key, the models and the network with synthetic text. No student code or names are sent to an LLM until the lecturer approves it.
 
