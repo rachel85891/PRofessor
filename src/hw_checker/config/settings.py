@@ -460,6 +460,31 @@ class FixerSettings(BaseModel):
     skip_dirs: tuple[NonBlankText, ...] = ("bin", "obj", ".git", ".vs", ".vscode", "node_modules")
 
 
+class JudgeRailsSettings(BaseModel):
+    """The reviewer and judge rails (ADR 0025): the `code` requirements are read by the LLM."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    enabled: bool = False
+    """Sends each repo's code to the LLM; needs `llm.student_code_approved`."""
+    max_review_chars: int = Field(default=50_000, ge=1_000)
+    """The budget for the student's files in the reviewer's prompt."""
+    max_file_chars: int = Field(default=12_000, ge=100)
+    """A longer source file is cut to this many characters in the prompt."""
+    source_suffixes: tuple[NonBlankText, ...] = (".cs", ".csproj")
+    ignored_globs: tuple[NonBlankText, ...] = (
+        "launchSettings.json",
+        "*.deps.json",
+        "*.runtimeconfig.json",
+        "global.json",
+    )
+    skip_dirs: tuple[NonBlankText, ...] = ("bin", "obj", ".git", ".vs", ".vscode", "node_modules")
+    reply_attempts: int = Field(default=2, ge=1, le=5)
+    """Calls per repo when the reviewer's reply cannot be parsed (RetryPolicy)."""
+    max_findings_per_repo: int = Field(default=20, ge=1)
+    """The reviewer's candidates kept per repo: the highest severity, then confidence."""
+
+
 class AuthoringSettings(BaseModel):
     """Adding an assignment (stage 16, design §8.3)."""
 
@@ -508,6 +533,7 @@ class Settings(BaseSettings):
     fixer: FixerSettings = FixerSettings()
     """The publishing account's token: a classic PAT with the `public_repo` scope only."""
     authoring: AuthoringSettings = AuthoringSettings()
+    judge_rails: JudgeRailsSettings = JudgeRailsSettings()
 
     @model_validator(mode="after")
     def _fixer_needs_the_lecturers_approval(self) -> Self:
@@ -516,6 +542,16 @@ class Settings(BaseSettings):
                 "fixer.enabled sends students' code to the LLM, which needs the lecturer's "
                 "approval: the developer sets llm.student_code_approved: true once the lecturer "
                 "has approved it"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _judge_rails_need_the_lecturers_approval(self) -> Self:
+        if self.judge_rails.enabled and not self.llm.student_code_approved:
+            raise ValueError(
+                "judge_rails.enabled sends students' code to the LLM, which needs the "
+                "lecturer's approval: the developer sets llm.student_code_approved: true once "
+                "the lecturer has approved it"
             )
         return self
 
