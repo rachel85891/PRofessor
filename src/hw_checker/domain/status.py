@@ -51,6 +51,11 @@ class StatusRow(DomainModel):
     repo_url: NonBlankStr
     cells: tuple[AssignmentCell, ...]
     """One cell per assignment of the catalog, in the catalog's order."""
+    candidates_removed: int | None = Field(default=None, ge=0)
+    """The reviewer's candidates the validators or the judge rejected, in the latest run that
+    checked the repo; None when that run had no candidate (no reviewer, or none found)."""
+    candidates_not_judged: int | None = Field(default=None, ge=0)
+    """The reviewer's candidates the judge could not check, in that run; None as above."""
     last_run_id: Identifier | None = None
     """The latest run that checked the repo (a repo run that is done)."""
     last_run_at: AwareDatetime | None = None

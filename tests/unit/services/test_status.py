@@ -9,6 +9,7 @@ from hw_checker.domain import (
     AssignmentResult,
     AssignmentStatus,
     CheckCondition,
+    FindingSource,
     NotEvaluated,
     NotEvaluatedReason,
     PublishOutcome,
@@ -62,6 +63,8 @@ def done(assignment_id: str, major: int = 0) -> AssignmentResult:
             assignment_id=assignment_id,
             requirement_id=f"{assignment_id}-r{i}",
             severity=Severity.MAJOR,
+            evidence=None,
+            source=FindingSource.DETERMINISTIC,
         )
         for i in range(major)
     )

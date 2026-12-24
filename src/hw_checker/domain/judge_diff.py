@@ -10,6 +10,9 @@ from pydantic import Field
 
 from hw_checker.domain.assignment import Severity
 from hw_checker.domain.base import DomainModel, Identifier, NonBlankStr, RepoRelativePath
+from hw_checker.domain.findings import FindingSource, Verdict
+from hw_checker.domain.judge_merge import dedupe_judged
+from hw_checker.domain.run import RepoRunResult
 
 
 class CandidateOutcome(StrEnum):
@@ -88,3 +91,41 @@ class RoundJudgeDiff(DomainModel):
     rates: JudgeRates = JudgeRates()
     requirement_titles: dict[str, str] = Field(default_factory=dict)
     """The title of each requirement of the round, by requirement id, for the report."""
+
+
+class CandidateCounts(DomainModel):
+    """How many reviewer candidates one repo run had, and what became of them."""
+
+    candidates: int = Field(default=0, ge=0)
+    rejected: int = Field(default=0, ge=0)
+    """Rejected by the validators or by the judge."""
+    not_judged: int = Field(default=0, ge=0)
+
+
+def count_candidates(repo_run: RepoRunResult) -> CandidateCounts:
+    """Count the reviewer's candidates in a stored repo run (source `llm`; each id once).
+
+    A candidate is a finding in the results or one only a verdict holds. Pure; the
+    developer's edits are not part of it.
+    """
+    verdicts = {item.finding.id: item for item in dedupe_judged(repo_run.judged_findings)}
+    stored = {
+        finding.id
+        for result in repo_run.assignment_results
+        for finding in result.findings
+        if finding.source is FindingSource.LLM
+    }
+    only_verdict = {
+        finding_id
+        for finding_id, item in verdicts.items()
+        if finding_id not in stored and item.finding.source is FindingSource.LLM
+    }
+    return CandidateCounts(
+        candidates=len(stored) + len(only_verdict),
+        rejected=sum(
+            verdicts[finding_id].verdict is Verdict.REJECTED
+            for finding_id in stored | only_verdict
+            if finding_id in verdicts
+        ),
+        not_judged=len(stored - verdicts.keys()),
+    )

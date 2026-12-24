@@ -122,3 +122,25 @@ def test_the_counts_file_and_the_round_report_count_findings_without_a_hebrew_me
     assert (counts["critical"], counts["major"], counts["minor"]) == ("0", "2", "2")
     assert "[report](dana__webapi.md)" in files.round_report.read_text(encoding="utf-8")
     assert line.findings[0].severity is Severity.MAJOR
+
+
+def test_a_run_with_no_reviewer_data_gives_the_same_report_bytes_through_the_service(
+    tmp_path: Path,
+) -> None:
+    from tests.unit.domain.test_effective_run import deterministic_only
+
+    raw = data.full_report().model_copy(
+        update={"repo_run": deterministic_only(data.full_repo_run())}
+    )
+    fake = FakeReportWriter()
+    ReportService(fake).write_repo_report(
+        raw.run_id, raw.assignment_id, raw.repo_run, (), partner=raw.partner
+    )
+    via_service = fake.repo_reports[0].model_copy(
+        update={"requirement_titles": raw.requirement_titles}
+    )
+
+    direct = MarkdownReportWriter(tmp_path / "direct").write_repo_report(raw)
+    served = MarkdownReportWriter(tmp_path / "served").write_repo_report(via_service)
+
+    assert served.read_bytes() == direct.read_bytes()

@@ -14,6 +14,7 @@ from hw_checker.domain import (
     StatusRow,
 )
 from hw_checker.domain.errors import StorageError
+from hw_checker.reporting.status_wording import COLUMN_MEANING
 from hw_checker.reporting.status_workbook import XlsxStatusWriter
 
 ASSIGNMENTS = (
@@ -123,7 +124,7 @@ def test_the_assignments_and_how_to_read_sheets(tmp_path: Path) -> None:
     ]
     meanings = rows_of(path, "How to read")
     assert meanings[0] == ["Status", "Meaning"]
-    assert len(meanings) == 1 + len(AssignmentStatus)
+    assert len(meanings) == 1 + len(AssignmentStatus) + len(COLUMN_MEANING)
     assert ["Not checked yet", "The repo is in no stored round for this assignment."] in meanings
 
 
@@ -155,3 +156,35 @@ def test_a_target_that_cannot_be_replaced_keeps_the_old_file(tmp_path: Path) -> 
 
     assert folder_in_the_way.is_dir()
     assert [item.name for item in tmp_path.iterdir()] == ["hw-status.xlsx"]
+
+
+def test_the_candidate_columns_come_before_the_last_run_columns(tmp_path: Path) -> None:
+    path = tmp_path / "hw-status.xlsx"
+    base = report()
+    rows = (
+        base.rows[0].model_copy(update={"candidates_removed": 3, "candidates_not_judged": 0}),
+        base.rows[1],
+    )
+
+    XlsxStatusWriter(path).write(base.model_copy(update={"rows": rows}))
+
+    header, first, second = rows_of(path, "Status")
+    assert header[-5:] == [
+        "Candidates removed",
+        "Candidates not judged",
+        "Last run",
+        "Last run date",
+        "Review PR",
+    ]
+    assert first[-5:-3] == [3, 0]
+    assert second[-5:-3] == ["", ""]
+
+
+def test_how_to_read_explains_the_candidate_columns(tmp_path: Path) -> None:
+    path = tmp_path / "hw-status.xlsx"
+
+    XlsxStatusWriter(path).write(report())
+
+    meanings = {str(row[0]): str(row[1]) for row in rows_of(path, "How to read")[1:]}
+    assert "rejected" in meanings["Candidates removed"]
+    assert "could not check" in meanings["Candidates not judged"]

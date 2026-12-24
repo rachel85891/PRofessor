@@ -11,7 +11,13 @@ from hw_checker.domain.effective_findings import compute_effective_findings
 from hw_checker.domain.findings import Finding
 from hw_checker.domain.judge_merge import dedupe_judged
 from hw_checker.domain.review import EffectiveFinding, ReportEdit
-from hw_checker.domain.run import AssignmentResult, NotEvaluated, NotEvaluatedReason, RepoRunResult
+from hw_checker.domain.run import (
+    AssignmentResult,
+    NotEvaluated,
+    NotEvaluatedReason,
+    RepoRunResult,
+    Run,
+)
 
 
 def effective_run(repo_run: RepoRunResult, edits: Sequence[ReportEdit] = ()) -> RepoRunResult:
@@ -46,6 +52,13 @@ def effective_run(repo_run: RepoRunResult, edits: Sequence[ReportEdit] = ()) -> 
                 for index, result in enumerate(repo_run.assignment_results)
             )
         }
+    )
+
+
+def effective_round(run: Run) -> Run:
+    """The round with every repo run replaced by its effective view (no edits applied)."""
+    return run.model_copy(
+        update={"repo_runs": tuple(effective_run(item) for item in run.repo_runs)}
     )
 
 

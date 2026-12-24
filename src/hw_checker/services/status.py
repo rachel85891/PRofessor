@@ -5,7 +5,7 @@ builds or fetches anything, and a failed write never fails a round or an approva
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from hw_checker.domain import (
     CONDITION_REASONS,
@@ -22,9 +22,17 @@ from hw_checker.domain import (
     StatusReport,
 )
 from hw_checker.domain.assignment import ConditionKind
-from hw_checker.domain.errors import HwCheckerError
+from hw_checker.domain.effective_run import effective_run
+from hw_checker.domain.errors import HwCheckerError, ReviewError
+from hw_checker.domain.judge_diff import count_candidates
 from hw_checker.domain.status import AssignmentCell, StatusAssignment, StatusRow
-from hw_checker.ports import Clock, ProposalRepository, RunRepository, StatusWriter
+from hw_checker.ports import (
+    Clock,
+    ProposalRepository,
+    ReportEditRepository,
+    RunRepository,
+    StatusWriter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +50,9 @@ class StatusService:
         proposals: ProposalRepository,
         writer: StatusWriter,
         clock: Clock,
+        edits: ReportEditRepository | None = None,
     ) -> None:
+        self._edits = edits
         self._runs = runs
         self._proposals = proposals
         self._writer = writer
@@ -76,7 +86,7 @@ class StatusService:
             (item for item in catalog if item.order != GENERAL_ORDER), key=lambda a: a.order
         )
         runs = self._runs.list_runs()
-        history = _History(runs)
+        history = _History(runs, self._effective_view())
         return StatusReport(
             assignments=tuple(
                 StatusAssignment(
@@ -91,16 +101,38 @@ class StatusService:
             updated_at=self._clock.now(),
         )
 
+    def _effective_view(self) -> Callable[[RepoRunResult], RepoRunResult]:
+        """The effective view of a repo run, with its stored edits; a bad edit is skipped."""
+        views: dict[str, RepoRunResult] = {}
+
+        def view(repo_run: RepoRunResult) -> RepoRunResult:
+            if repo_run.repo_run_id not in views:
+                views[repo_run.repo_run_id] = self._view_of(repo_run)
+            return views[repo_run.repo_run_id]
+
+        return view
+
+    def _view_of(self, repo_run: RepoRunResult) -> RepoRunResult:
+        edits = () if self._edits is None else self._edits.list_for_repo_run(repo_run.repo_run_id)
+        try:
+            return effective_run(repo_run, edits)
+        except ReviewError:
+            logger.warning("A stored report edit does not fit its repo run; its edits are ignored")
+            return effective_run(repo_run)
+
     def _row(
         self, entry: RosterEntry, tasks: Sequence[Assignment], history: "_History"
     ) -> StatusRow:
         repo_id = entry.repo.repo_id
         last = history.last_checked(repo_id)
+        counts = None if last is None else count_candidates(last[1])
         return StatusRow(
             student=entry.repo.student.name,
             partner=entry.partner,
             repo_url=entry.repo.url,
             cells=tuple(_cell(item, history.latest_result(repo_id, item.id)) for item in tasks),
+            candidates_removed=counts.rejected if counts and counts.candidates else None,
+            candidates_not_judged=counts.not_judged if counts and counts.candidates else None,
             last_run_id=None if last is None else last[0].run_id,
             last_run_at=None if last is None else last[0].started_at,
             review_pr_url=self._review_pr(repo_id, history),
@@ -117,7 +149,8 @@ class StatusService:
 class _History:
     """The stored repo runs of each repo, newest run first."""
 
-    def __init__(self, runs: Sequence[Run]) -> None:
+    def __init__(self, runs: Sequence[Run], view: Callable[[RepoRunResult], RepoRunResult]) -> None:
+        self._view = view
         self._by_repo: dict[str, list[tuple[Run, RepoRunResult]]] = {}
         for run in sorted(runs, key=lambda item: item.started_at, reverse=True):
             for repo_run in run.repo_runs:
@@ -137,10 +170,14 @@ class _History:
         )
 
     def latest_result(self, repo_id: str, assignment_id: str) -> AssignmentResult | None:
+        """The effective result of the repo's latest run that holds the assignment."""
         for _, repo_run in self._by_repo.get(repo_id, []):
-            for result in repo_run.assignment_results:
-                if result.assignment_id == assignment_id:
-                    return result
+            if any(result.assignment_id == assignment_id for result in repo_run.assignment_results):
+                return next(
+                    result
+                    for result in self._view(repo_run).assignment_results
+                    if result.assignment_id == assignment_id
+                )
         return None
 
 
