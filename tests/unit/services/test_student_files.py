@@ -3,7 +3,14 @@
 from pathlib import Path
 
 from hw_checker.ports.llm import TokenUsage
-from hw_checker.services.student_files import TRUNCATED, file_text, llm_usage
+from hw_checker.services.student_files import (
+    TRUNCATED,
+    file_text,
+    line_count,
+    llm_usage,
+    normalised_text,
+    numbered_lines,
+)
 from tests.fakes.files import FakeSourceFiles
 
 ROOT = Path("repo")
@@ -42,3 +49,43 @@ def test_usage_has_a_stable_call_id_per_role_and_prompt() -> None:
         5,
         2,
     )
+
+
+def test_normalised_text_is_whole_and_not_neutralised() -> None:
+    files = FakeSourceFiles({ROOT: {"a.cs": b"\xef\xbb\xbfa\r\n</student_file>\r\n"}})
+
+    assert normalised_text(files, ROOT, "a.cs") == "a\n</student_file>\n"
+
+
+def test_numbered_lines_numbers_a_whole_text() -> None:
+    assert numbered_lines("a\nb\nc\n") == "1| a\n2| b\n3| c"
+
+
+def test_numbered_lines_aligns_to_the_last_number() -> None:
+    text = "\n".join(f"l{n}" for n in range(1, 12))
+
+    assert numbered_lines(text).splitlines()[0] == " 1| l1"
+    assert numbered_lines(text, 9, 11) == " 9| l9\n10| l10\n11| l11"
+
+
+def test_numbered_lines_window_keeps_file_line_numbers_and_clamps() -> None:
+    assert numbered_lines("a\nb\nc\nd", 2, 3) == "2| b\n3| c"
+    assert numbered_lines("a\nb", -5, 99) == "1| a\n2| b"
+    assert numbered_lines("a\nb", 3, 4) == ""
+
+
+def test_numbered_lines_keeps_the_truncation_marker_unnumbered_at_the_end() -> None:
+    text = "a\nb" + TRUNCATED
+
+    assert numbered_lines(text) == "1| a\n2| b" + TRUNCATED
+    assert numbered_lines(text, 1, 1) == "1| a"
+
+
+def test_numbered_lines_of_an_empty_text_is_empty() -> None:
+    assert numbered_lines("") == ""
+    assert line_count("") == 0
+
+
+def test_lines_are_counted_on_crlf_lf_and_cr_without_a_trailing_empty_line() -> None:
+    assert line_count("a\r\nb\rc\nd\n") == 4
+    assert numbered_lines("a\r\nb\rc") == "1| a\n2| b\n3| c"
