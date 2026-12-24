@@ -253,8 +253,11 @@ llm:
   # A role's own prompt limit. The author sees the course's and every earlier assignment's
   # files and the check catalog: about 64,000 characters for a first draft of hw04 and
   # 77,000 for a revise with the previous draft (measured 2026-11-11, before the schema).
+  # The reviewer (judge_rails) sees up to judge_rails.max_review_chars of the student's
+  # files plus the prompt frame and the requirements, so it needs more than the default.
   role_max_prompt_chars:
     author: 150000
+    reviewer: 80000
   # A role's own reply limit, for openrouter only: the Copilot runtime has no setting for
   # a reply's length, so on copilot it is not applied. A full draft is a long reply.
   role_max_output_tokens:
@@ -292,6 +295,24 @@ fixer:
   data_suffixes: [.txt, .json]
   ignored_globs: [launchSettings.json, "*.deps.json", "*.runtimeconfig.json", global.json]
   skip_dirs: [bin, obj, .git, .vs, .vscode, node_modules]
+
+judge_rails:
+  # The code reviewer and the judge (ADR 0025): the LLM reads each repo's code once and the
+  # `code` requirements are evaluated. It sends each repo's code to the LLM, so it needs
+  # llm.student_code_approved: true; startup stops otherwise. Off: nothing changes.
+  enabled: false
+  # The budget, in characters, for the student's files in the reviewer's prompt; files that
+  # do not fit are listed as not shown.
+  max_review_chars: 50000
+  # A longer source file is cut to this many characters in the prompt.
+  max_file_chars: 12000
+  source_suffixes: [.cs, .csproj]
+  ignored_globs: [launchSettings.json, "*.deps.json", "*.runtimeconfig.json", global.json]
+  skip_dirs: [bin, obj, .git, .vs, .vscode, node_modules]
+  # Calls per repo when the reviewer's reply cannot be parsed.
+  reply_attempts: 2
+  # The reviewer's candidates kept per repo: the highest severity, then confidence.
+  max_findings_per_repo: 20
 
 authoring:
   # Adding an assignment (stage 16, assignments/README.md "Adding an assignment"). The author
