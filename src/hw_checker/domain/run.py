@@ -78,10 +78,14 @@ class NotEvaluatedReason(StrEnum):
     """The assignment's `applies_when` or `skip_when` could not be evaluated, so none of
     its requirements was checked; a reviewer decides which path the repo is on."""
     AWAITING_REVIEWER = "awaiting_reviewer"
-    """A `code` requirement: the LLM code reviewer checks it, and it is not enabled yet."""
+    """A `code` requirement the LLM code reviewer has not checked (it is off, or it did not
+    look at this requirement in the run)."""
     EVIDENCE_UNAVAILABLE = "evidence_unavailable"
     """The repo's projects or C# code could not be read (the architecture evidence, or its
     signal coverage, is unavailable), so a check that reads them could not decide."""
+    NOT_JUDGED = "not_judged"
+    """The reviewer found a possible problem on this requirement but the judge could not
+    check it, so it is not reported. Only the effective view adds it; nothing stores it."""
 
 
 CONDITION_REASONS = frozenset(

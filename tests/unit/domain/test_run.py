@@ -221,6 +221,7 @@ def test_not_evaluated_reasons() -> None:
         "assignment_condition_unknown",
         "awaiting_reviewer",
         "evidence_unavailable",
+        "not_judged",
     }
 
 

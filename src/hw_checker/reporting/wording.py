@@ -54,6 +54,10 @@ NOT_EVALUATED_REASONS: dict[NotEvaluatedReason, str] = {
         "to a database server on the student's own computer), so this could not be checked "
         "while it was running."
     ),
+    NotEvaluatedReason.NOT_JUDGED: (
+        "The code reviewer found a possible problem here, but it could not be checked, so it "
+        "is not reported. Never counted against the student."
+    ),
 }
 """One sentence per reason a requirement was not checked; the reasons in
 `TEMPLATE_WORDED_REASONS` are worded in the report template instead. A `dependency_failed`
