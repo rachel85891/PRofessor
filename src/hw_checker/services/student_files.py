@@ -19,6 +19,9 @@ CALL_ID_LENGTH = 24
 FILE_CLOSE = "</student_file>"
 """The delimiter that ends a student's file in a prompt."""
 _FILE_CLOSE_NEUTRAL = "<\\/student_file>"
+QUOTE_CLOSE = "</student_quote>"
+"""The delimiter that ends a student's quote in the judge's prompt."""
+_QUOTE_CLOSE_NEUTRAL = "<\\/student_quote>"
 _BOM = "﻿"
 _LINE_BREAK = re.compile(r"\r\n|\n|\r")
 """How the validators count lines (`judge.validators.text`): the numbers must match."""
@@ -38,6 +41,12 @@ def normalised_text(files: SourceFiles, root: Path, path: str) -> str:
 def neutralised(text: str) -> str:
     """`text` with the closing delimiter of a student's file made harmless."""
     return text.replace(FILE_CLOSE, _FILE_CLOSE_NEUTRAL)
+
+
+def neutralised_data(text: str) -> str:
+    """`text` with both closing delimiters (a file's and a quote's) made harmless: for the
+    judge's prompt, where a student's code appears in a file block and in a quote block."""
+    return neutralised(text).replace(QUOTE_CLOSE, _QUOTE_CLOSE_NEUTRAL)
 
 
 def file_text(files: SourceFiles, root: Path, path: str, max_chars: int) -> str:

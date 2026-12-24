@@ -33,7 +33,7 @@ from hw_checker.services.fixing import applying_assignments
 from hw_checker.services.student_files import (
     line_count,
     llm_usage,
-    neutralised,
+    neutralised_data,
     normalised_text,
     numbered_lines,
 )
@@ -171,7 +171,7 @@ class JudgeService:
                 "confidence": finding.confidence,
                 "file": evidence.file_path if evidence else "",
                 "lines": _lines(evidence.line_start, evidence.line_end) if evidence else "",
-                "quote": evidence.quote if evidence else "",
+                "quote": neutralised_data(evidence.quote) if evidence else "",
             },
             "excerpt": "",
             "first": 0,
@@ -184,7 +184,9 @@ class JudgeService:
             return shown
         first = max(evidence.line_start - self._config.context_lines, 1)
         last = min(evidence.line_end + self._config.context_lines, line_count(text))
-        shown.update(excerpt=neutralised(numbered_lines(text, first, last)), first=first, last=last)
+        shown.update(
+            excerpt=neutralised_data(numbered_lines(text, first, last)), first=first, last=last
+        )
         return shown
 
     def _text(self, root: Path, path: str, texts: dict[str, str | None]) -> str | None:
