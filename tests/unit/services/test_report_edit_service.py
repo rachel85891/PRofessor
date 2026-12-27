@@ -185,3 +185,19 @@ def test_the_stored_run_is_unchanged_by_any_sequence_of_edits() -> None:
     )  # fmt: skip
     service.apply(RUN_ID, REPO_ID, LOWERED, EditAction.UNDO, actor=ACTOR)
     assert storage.runs.get(RUN_ID) == before
+
+
+def test_the_service_imports_only_the_domain_and_the_ports() -> None:
+    import ast
+    from pathlib import Path
+
+    import hw_checker.services.report_edits as module
+
+    tree = ast.parse(Path(module.__file__ or "").read_text(encoding="utf-8"))
+    imported = {
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("hw_checker")
+    }
+    assert imported
+    assert all(name.split(".")[1] in ("domain", "ports") for name in imported)
