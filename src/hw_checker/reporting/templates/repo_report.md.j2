@@ -1,6 +1,10 @@
 {#- The reviewer's report for one repo, in English. Context: see MarkdownReportWriter. -#}
 # {{ repo.student.name }}{% if report.partner %} and {{ report.partner }}{% endif %}: {{ report.assignment_id }}
 
+{% if report.edited %}
+*This report was regenerated after edits by the developer. The fixer's section and the partner line are in `{{ repo.repo_id }}.md`.*
+
+{% endif %}
 - Student: {{ repo.student.name }}
 {% if report.partner %}
 - Partner: {{ report.partner }}

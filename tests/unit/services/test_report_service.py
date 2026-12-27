@@ -67,3 +67,25 @@ def test_round_report_returns_the_summary_pointing_to_the_files() -> None:
     assert summary.reports_dir == Path("reports", data.RUN_ID)
     assert summary.round_report == Path("reports", data.RUN_ID, "round.md")
     assert summary.repos == report.summary.repos
+
+
+def test_an_edited_report_has_no_partner_and_no_fix_and_its_own_name() -> None:
+    writer = FakeReportWriter()
+
+    path = ReportService(writer).write_edited_repo_report(
+        data.RUN_ID, "hw01", data.full_repo_run(), assignments(), ()
+    )
+
+    [report] = writer.repo_reports
+    assert (report.edited, report.partner, report.fix) == (True, None, None)
+    assert path == Path("reports", data.RUN_ID, "noa__webapi.edited.md")
+
+
+def test_a_graph_report_is_not_marked_edited() -> None:
+    writer = FakeReportWriter()
+
+    ReportService(writer).write_repo_report(
+        data.RUN_ID, "hw01", data.full_repo_run(), assignments()
+    )
+
+    assert writer.repo_reports[0].edited is False

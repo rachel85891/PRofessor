@@ -630,3 +630,20 @@ def test_a_round_without_unknown_conditions_has_no_review_first_section(tmp_path
     )
 
     assert "Review first" not in files.round_report.read_text(encoding="utf-8")
+
+
+def test_an_edited_report_is_a_separate_file_with_a_note(tmp_path: Path) -> None:
+    plain = MarkdownReportWriter(tmp_path).write_repo_report(data.full_report())
+    edited_report = data.full_report().model_copy(update={"edited": True})
+
+    path = MarkdownReportWriter(tmp_path).write_repo_report(edited_report)
+
+    assert path == reports_dir(tmp_path) / "noa__webapi.edited.md"
+    text = path.read_text(encoding="utf-8")
+    note = (
+        "*This report was regenerated after edits by the developer. The fixer's section and "
+        "the partner line are in `noa__webapi.md`.*\n"
+    )
+    assert note in text
+    assert plain.read_bytes() == GOLDEN.read_bytes()  # the graph's own file is untouched
+    assert text.replace(f"\n{note}\n", "\n", 1) == plain.read_text(encoding="utf-8")
