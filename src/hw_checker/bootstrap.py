@@ -78,6 +78,8 @@ from hw_checker.graph import (
     build_authoring_graph,
     build_round_graph,
 )
+from hw_checker.judge.candidate_validator import RuleBasedCandidateValidator
+from hw_checker.judge.diff import build_round_diff
 from hw_checker.ports import LLMClient
 from hw_checker.ports.llm import OutputT, TokenUsage
 from hw_checker.prompts import TEMPLATES_DIR
@@ -89,6 +91,7 @@ from hw_checker.services.authoring_validation import DraftValidator
 from hw_checker.services.deterministic_checks import DeterministicCheckService
 from hw_checker.services.execution import ExecutionService
 from hw_checker.services.fixing import FixerConfig, FixService
+from hw_checker.services.judging import JudgeConfig, JudgeService
 from hw_checker.services.publishing import PublishService
 from hw_checker.services.repo_fetch import RepoFetchService
 from hw_checker.services.reports import ReportService
@@ -96,6 +99,7 @@ from hw_checker.services.reviewing import ReviewerConfig, ReviewService
 from hw_checker.services.roster import RosterService
 from hw_checker.services.run_record import RunRecordService
 from hw_checker.services.status import StatusService
+from hw_checker.services.validation import ValidationService
 
 BYTES_PER_KB = 1024
 BYTES_PER_MB = 1024 * 1024
@@ -125,8 +129,8 @@ def build_graph_services(settings: Settings, round_llm: LLMClient | None = None)
 
     Brings the database to the latest schema first. The fixer and the reviewer share the one
     `round_llm` (from `open_round_llm`, which is None when both are off; its caller closes
-    it): the fixer runs only with `fixer.enabled`, the reviewer only with
-    `judge_rails.enabled`.
+    it): the fixer runs only with `fixer.enabled`; the reviewer, the validation and the judge
+    (one set, ADR 0025) only with `judge_rails.enabled`.
 
     Raises:
         StorageError: the database cannot be migrated.
@@ -165,11 +169,17 @@ def build_graph_services(settings: Settings, round_llm: LLMClient | None = None)
         if round_llm is not None and settings.fixer.enabled
         else None
     )
-    reviewing = (
-        ReviewService(round_llm, LocalSourceFiles(), templates, reviewer_config(settings), course)
-        if round_llm is not None and settings.judge_rails.enabled
-        else None
-    )
+    reviewing: ReviewService | None = None
+    validating: ValidationService | None = None
+    judging: JudgeService | None = None
+    if round_llm is not None and settings.judge_rails.enabled:
+        reviewing = ReviewService(
+            round_llm, LocalSourceFiles(), templates, reviewer_config(settings), course
+        )
+        validating = ValidationService(RuleBasedCandidateValidator(LocalSourceFiles()))
+        judging = JudgeService(
+            round_llm, LocalSourceFiles(), templates, judge_config(settings), course
+        )
     return GraphServices(
         roster=RosterService(
             ExcelRosterReader(
@@ -187,12 +197,13 @@ def build_graph_services(settings: Settings, round_llm: LLMClient | None = None)
         execution=execution,
         checks=checks,
         run_records=RunRecordService(storage.runs, clock),
-        reports=ReportService(report_writer),
+        reports=ReportService(report_writer, build_round_diff),
         status=StatusService(
             storage.runs,
             storage.proposals,
             XlsxStatusWriter(status_workbook_path(settings)),
             clock,
+            storage.report_edits,
         ),
         publishing=PublishService(
             storage.proposals,
@@ -204,6 +215,8 @@ def build_graph_services(settings: Settings, round_llm: LLMClient | None = None)
         ),
         fixing=fixing,
         reviewing=reviewing,
+        validating=validating,
+        judging=judging,
     )
 
 
@@ -439,6 +452,16 @@ def reviewer_config(settings: Settings) -> ReviewerConfig:
         ignored_globs=rails.ignored_globs,
         skip_dirs=rails.skip_dirs,
         max_findings_per_repo=rails.max_findings_per_repo,
+        reply_attempts=rails.reply_attempts,
+    )
+
+
+def judge_config(settings: Settings) -> JudgeConfig:
+    """The judge's configuration, from `judge_rails` and the judge role's prompt limit."""
+    rails = settings.judge_rails
+    return JudgeConfig(
+        max_prompt_chars=settings.llm.role_prompt_limit("judge"),
+        context_lines=rails.judge_context_lines,
         reply_attempts=rails.reply_attempts,
     )
 

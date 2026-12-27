@@ -13,6 +13,7 @@ from hw_checker.domain import (
     FetchedRepo,
     Finding,
     FixOutcome,
+    JudgedFinding,
     LlmUsage,
     PublishRecord,
     RepoTarget,
@@ -99,6 +100,16 @@ class RepoState(RepoInput, RepoOutput):
     """The requirement ids the reviewer looked at."""
     review_dropped: NotRequired[list[str]]
     """One line per candidate the reviewer proposed that could not become a finding."""
+    validated_findings: NotRequired[list[Finding]]
+    """The candidates that passed the validators. Set, even when empty, once the validation
+    ran; its absence means nothing is merged."""
+    validator_rejections: NotRequired[list[JudgedFinding]]
+    """The candidates the validators rejected, each as a rejected `JudgedFinding`."""
+    judge_verdicts: NotRequired[list[JudgedFinding]]
+    """The judge's verdicts; unset when the judge did not run or failed."""
+    judged_findings: NotRequired[list[JudgedFinding]]
+    """What is stored as the repo's `judged_findings`: the validator rejections and the
+    verdicts of the candidates that were placed in the results."""
 
 
 class RoundInput(TypedDict):

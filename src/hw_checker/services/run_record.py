@@ -62,6 +62,15 @@ class RunRecordService:
         """
         self._runs.save_repo_run(run_id, result)
 
+    def load(self, run_id: str) -> Run:
+        """The stored run with every repo result, judged findings included.
+
+        Raises:
+            NotFoundError: no run with `run_id` exists.
+            StorageError: the run cannot be loaded.
+        """
+        return self._runs.get(run_id)
+
     def finish(self, run_id: str) -> Run:
         """Mark the run finished and return it with every repo result.
 

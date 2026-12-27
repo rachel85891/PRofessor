@@ -29,9 +29,11 @@ def build_round_graph(
     checkpointer: Checkpointer = None,
     cache: BaseCache[object] | None = None,
 ) -> RoundGraph:
-    """Build `start_round → check_repo (Send per repo) → finish_round → write_round_report
-    → update_status → approval_gate`, with `approval_gate → publish_approved →
-    write_round_report` looping while proposals are pending (ADR 0018).
+    """Build `start_round → check_repo (Send per repo) → finish_round → write_judge_diff →
+    write_round_report → update_status → approval_gate`, with `approval_gate →
+    publish_approved → write_round_report` looping while proposals are pending (ADR 0018).
+    `write_judge_diff` runs once per round and writes the judge's diff when there are
+    candidates (nothing otherwise).
 
     `assignments` is the catalog when the graph is built; it fixes the repo graph's
     assignment nodes. At most `max_parallel_repos` repos are checked at a time. Without a
@@ -91,6 +93,17 @@ def build_round_graph(
             effective_round(run), order, report_paths, state.get("roster_entries", [])
         ).with_fixer(state.get("llm_usage", []), state.get("fix_outcomes", []))
         return {"summary": summary}
+
+    def write_judge_diff(state: RoundState) -> Update:
+        with log_context(run_id=state["run_id"]):
+            try:
+                run = services.run_records.load(state["run_id"])
+                services.reports.write_judge_diff(state["run_id"], run.repo_runs, assignments)
+            except HwCheckerError as error:
+                # Only a calibration file: a missing one must not fail the round.
+                logger.error("The judge diff could not be written: %s", error)
+                return {"round_errors": [f"write_judge_diff: {error}"]}
+        return {}
 
     def write_round_report(state: RoundState) -> Update:
         with log_context(run_id=state["run_id"]):
@@ -155,6 +168,7 @@ def build_round_graph(
     builder.add_node("start_round", start_round)
     builder.add_node("check_repo", build_repo_graph(assignments, services, cache))
     builder.add_node("finish_round", finish_round)
+    builder.add_node("write_judge_diff", write_judge_diff)
     builder.add_node("write_round_report", write_round_report)
     builder.add_node("update_status", update_status)
     builder.add_node("approval_gate", approval_gate)
@@ -162,7 +176,8 @@ def build_round_graph(
     builder.add_edge(START, "start_round")
     builder.add_conditional_edges("start_round", send_repos, ["check_repo", "finish_round"])
     builder.add_edge("check_repo", "finish_round")
-    builder.add_edge("finish_round", "write_round_report")
+    builder.add_edge("finish_round", "write_judge_diff")
+    builder.add_edge("write_judge_diff", "write_round_report")
     builder.add_edge("write_round_report", "update_status")
     builder.add_edge("update_status", "approval_gate")
     builder.add_conditional_edges(

@@ -5,9 +5,11 @@ import pytest
 from hw_checker.domain import (
     Assignment,
     AssignmentVersion,
+    JudgedFinding,
     RepoRunResult,
     RepoRunStatus,
     RunStatus,
+    Verdict,
 )
 from hw_checker.domain.errors import NotFoundError
 from hw_checker.services.run_record import RunRecordService
@@ -96,3 +98,27 @@ def test_finish_fails_the_round_only_when_no_repo_could_be_checked(
 def test_finish_raises_for_an_unknown_run() -> None:
     with pytest.raises(NotFoundError):
         service(InMemoryStorage()).finish("missing")
+
+
+def test_load_returns_the_stored_run_with_its_repo_runs_and_judged_findings() -> None:
+    storage = InMemoryStorage()
+    records = service(storage)
+    records.start("hw01", (HW01,), run_id="run-1")
+    judged = JudgedFinding(
+        finding=builders.finding(), verdict=Verdict.REJECTED, reason="validator: not in the file"
+    )
+    records.record_repo(
+        "run-1",
+        repo_run("dana-api", RepoRunStatus.DONE).model_copy(update={"judged_findings": (judged,)}),
+    )
+
+    run = records.load("run-1")
+
+    assert run.status is RunStatus.RUNNING
+    (stored,) = run.repo_runs
+    assert stored.judged_findings == (judged,)
+
+
+def test_load_raises_for_an_unknown_run() -> None:
+    with pytest.raises(NotFoundError):
+        service(InMemoryStorage()).load("missing")

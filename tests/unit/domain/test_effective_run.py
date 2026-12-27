@@ -270,3 +270,34 @@ def test_findings_keep_their_order_across_results() -> None:
         ["d-1"],
         ["c-1"],
     ]
+
+
+def test_the_effective_view_of_an_effective_view_is_the_same_view() -> None:
+    """The fixer reads the effective results and the report applies `effective_run` again."""
+    lowered = llm("lowered", "hw03-r1", severity=Severity.MAJOR)
+    reworded = llm("reworded", "hw03-r2")
+    judge_rejected = llm("judge-rejected", "hw03-r3")
+    validator_rejected = llm("validator-rejected", "hw03-r4")
+    not_judged = llm("not-judged", "hw03-r5")
+    stored = run(
+        (lowered, reworded, judge_rejected, not_judged),
+        (
+            verdict(lowered, adjusted_severity=Severity.MINOR),
+            verdict(reworded, edited_message="Said better."),
+            verdict(judge_rejected, Verdict.REJECTED),
+            verdict(validator_rejected, Verdict.REJECTED),
+        ),
+    )
+
+    once = effective_run(stored)
+    twice = effective_run(once)
+
+    assert twice == once
+    assert once.assignment_results[0].findings[0].severity is Severity.MINOR
+    assert {e.requirement_id: e.reason for e in once.assignment_results[0].not_evaluated} == {
+        "hw03-r5": NotEvaluatedReason.NOT_JUDGED
+    }
+    assert [f.message_en for f in once.assignment_results[0].findings] == [
+        "Text of lowered.",
+        "Said better.",
+    ]

@@ -163,3 +163,55 @@ def test_a_dependency_of_an_assignment_without_a_result_does_not_count() -> None
     hw04 = AssignmentResult(assignment_id="hw04")
 
     assert hold_back_dependents((HW01, HW04), (hw04,)) == (hw04,)
+
+
+# ---- `basis`: the blocked set is read from the effective view (judge rails, ADR 0025)
+
+
+def test_a_dependency_whose_only_finding_was_rejected_does_not_block_its_dependent() -> None:
+    raw = (failed("hw01-create"), failed("hw04-register"))
+    effective = (AssignmentResult(assignment_id="hw01"), failed("hw04-register"))
+
+    without_basis = hold_back_dependents((HW01, HW04), raw)
+    with_basis = hold_back_dependents((HW01, HW04), raw, effective)
+
+    assert without_basis[1].findings == ()  # today: the raw finding blocks the dependent
+    assert with_basis[0] == raw[0]  # `results` is what is returned, not the basis
+    assert with_basis[1].findings == raw[1].findings
+    assert [entry.requirement_id for entry in with_basis[1].not_evaluated] == ["hw04-update"]
+
+
+def test_a_dependency_with_an_accepted_finding_still_blocks_its_dependent() -> None:
+    raw = (failed("hw01-create"), failed("hw04-register"))
+
+    [hw01, adjusted] = hold_back_dependents((HW01, HW04), raw, raw)
+
+    assert hw01 == raw[0]
+    assert adjusted.findings == ()
+    assert adjusted.not_evaluated[0] == held_back(
+        "hw04-register", "`hw01-create`", NotEvaluatedReason.DEPENDENCY_FAILED
+    )
+
+
+def test_a_dependency_that_is_only_not_judged_is_not_failed_but_blocks_as_not_evaluated() -> None:
+    not_judged = AssignmentResult(
+        assignment_id="hw01",
+        not_evaluated=(
+            NotEvaluated(
+                requirement_id="hw01-create",
+                reason=NotEvaluatedReason.NOT_JUDGED,
+                detail="1 candidate(s)",
+            ),
+        ),
+    )
+    raw = (failed("hw01-create"), AssignmentResult(assignment_id="hw04"))
+
+    [_, adjusted] = hold_back_dependents((HW01, HW04), raw, (not_judged, raw[1]))
+
+    # It has no finding, so it is not "failed"; its entry makes it "not evaluated", and
+    # whatever depends on a requirement that was not evaluated is held back (we do not know
+    # that it passed), exactly as for `awaiting_reviewer` today.
+    assert adjusted.findings == ()
+    assert adjusted.not_evaluated[0] == held_back(
+        "hw04-register", "`hw01-create`", NotEvaluatedReason.DEPENDENCY_FAILED
+    )
