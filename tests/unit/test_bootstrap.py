@@ -1071,3 +1071,38 @@ def test_the_reviewer_config_uses_the_reviewer_roles_prompt_limit() -> None:
     assert (config.max_prompt_chars, config.max_review_chars) == (80_000, 40_000)
     assert (config.reply_attempts, config.max_findings_per_repo) == (3, 7)
     assert config.source_suffixes == rails.source_suffixes
+
+
+def _fail_on_use(*args: object, **kwargs: object) -> None:
+    raise AssertionError("must not be used")
+
+
+def test_the_report_edit_tools_are_built_without_docker_or_an_llm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("_connect_docker", "build_git_client", "open_llm_client", "open_round_llm"):
+        monkeypatch.setattr(bootstrap, name, _fail_on_use)
+    settings = _services_settings(tmp_path, Settings())
+
+    tools = bootstrap.build_report_edit_services(settings)
+
+    assert (tmp_path / "db.sqlite").exists()  # migrated
+    assert {a.id for a in tools.assignments.list_assignments()}
+    assert tools.edits._runs.list_runs() == ()
+    first, second = bootstrap.new_edit_id(), bootstrap.new_edit_id()
+    assert first != second and first.strip() == first
+
+
+def test_the_status_tools_are_built_without_git_docker_or_an_llm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("_connect_docker", "build_git_client", "open_llm_client", "open_round_llm"):
+        monkeypatch.setattr(bootstrap, name, _fail_on_use)
+    settings = _services_settings(tmp_path, Settings())
+
+    tools = bootstrap.build_status_tools(settings)
+
+    assert (tmp_path / "db.sqlite").exists()
+    assert tools.status._edits is not None
+    assert tools.status._writer._path == bootstrap.status_workbook_path(settings)  # type: ignore[attr-defined]
+    assert tools.assignments.list_assignments()

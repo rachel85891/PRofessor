@@ -15,9 +15,11 @@ import sqlite3
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx2
 from langgraph.cache.sqlite import SqliteCache
@@ -94,6 +96,7 @@ from hw_checker.services.fixing import FixerConfig, FixService
 from hw_checker.services.judging import JudgeConfig, JudgeService
 from hw_checker.services.publishing import PublishService
 from hw_checker.services.repo_fetch import RepoFetchService
+from hw_checker.services.report_edits import ReportEditService
 from hw_checker.services.reports import ReportService
 from hw_checker.services.reviewing import ReviewerConfig, ReviewService
 from hw_checker.services.roster import RosterService
@@ -217,6 +220,87 @@ def build_graph_services(settings: Settings, round_llm: LLMClient | None = None)
         reviewing=reviewing,
         validating=validating,
         judging=judging,
+    )
+
+
+@dataclass(frozen=True)
+class ReportEditTools:
+    """What the `report` commands use: the edit service, the report writer service and the
+    catalog that gives the requirements their titles."""
+
+    edits: ReportEditService
+    reports: ReportService
+    assignments: AssignmentCatalogService
+
+
+@dataclass(frozen=True)
+class StatusTools:
+    """What the `status` command uses: the roster, the catalog and the status service."""
+
+    roster: RosterService
+    assignments: AssignmentCatalogService
+    status: StatusService
+
+
+def new_edit_id() -> str:
+    """A new id for a report edit."""
+    return uuid4().hex
+
+
+def build_report_edit_services(settings: Settings) -> ReportEditTools:
+    """The tools of the `report` commands over the stored runs and the round's report writer.
+
+    Brings the database to the latest schema first. No LLM and no Docker.
+
+    Raises:
+        StorageError: the database cannot be migrated.
+    """
+    migrate(settings.storage.database_url)
+    storage = SqlStorage(settings.storage.database_url)
+    return ReportEditTools(
+        edits=ReportEditService(storage.runs, storage.report_edits, SystemClock(), new_edit_id),
+        reports=ReportService(MarkdownReportWriter(settings.workspace_dir.resolve() / RUNS_FOLDER)),
+        assignments=_catalog_service(settings),
+    )
+
+
+def build_status_tools(settings: Settings) -> StatusTools:
+    """The tools of the `status` command: they read the stored runs and edits, and the roster.
+
+    Brings the database to the latest schema first. No git, no Docker and no LLM.
+
+    Raises:
+        StorageError: the database cannot be migrated.
+    """
+    migrate(settings.storage.database_url)
+    storage = SqlStorage(settings.storage.database_url)
+    columns = settings.roster.columns
+    reader = ExcelRosterReader(
+        RosterColumns(
+            name=columns.name,
+            partner_name=columns.partner_name,
+            github_url=columns.github_url,
+        ),
+        settings.roster.sheet_name,
+        settings.roster.header_row,
+    )
+    return StatusTools(
+        roster=RosterService(reader),
+        assignments=_catalog_service(settings),
+        status=StatusService(
+            storage.runs,
+            storage.proposals,
+            XlsxStatusWriter(status_workbook_path(settings)),
+            SystemClock(),
+            storage.report_edits,
+        ),
+    )
+
+
+def _catalog_service(settings: Settings) -> AssignmentCatalogService:
+    return AssignmentCatalogService(
+        YamlAssignmentSource(settings.assignments_dir, settings.course_dir),
+        CheckRegistry(builtin_checks()),
     )
 
 
