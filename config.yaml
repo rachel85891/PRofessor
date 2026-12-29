@@ -315,6 +315,11 @@ judge_rails:
   max_findings_per_repo: 20
   # Lines of code the judge sees above and below each candidate's evidence.
   judge_context_lines: 8
+  # Reuse the reviewer's and the judge's replies for a prompt they already answered, so a
+  # round on unchanged commits asks nothing. The replies (with quotes from students' code)
+  # are kept in workspace/judge_rails_cache.sqlite, which is never committed and can be
+  # deleted at any time. false: every round asks again.
+  cache_enabled: true
 
 authoring:
   # Adding an assignment (stage 16, assignments/README.md "Adding an assignment"). The author

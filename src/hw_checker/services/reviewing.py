@@ -64,6 +64,8 @@ class ReviewerConfig:
     max_findings_per_repo: int
     reply_attempts: int = 1
     """Runs of the reviewer step when its reply cannot be parsed (the graph's RetryPolicy)."""
+    cache_salt: str = ""
+    """Changes whenever a setting that shapes a reply changes (bootstrap computes it)."""
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,23 @@ class ReviewService:
     def reply_attempts(self) -> int:
         """How many times the reviewer step runs when its reply cannot be parsed."""
         return self._config.reply_attempts
+
+    def cache_key(
+        self,
+        assignments: Sequence[Assignment],
+        results: Sequence[AssignmentResult],
+        working_copy: Path,
+    ) -> str:
+        """The key of the reviewer's reply for this repo: the SHA-256 of the role's cache salt
+        and the prompt it would send. The prompt holds everything that decides the reply
+        (the files, the pending requirements, the course rules, the template), so the key
+        cannot forget an input.
+
+        Raises:
+            FixError: the prompt cannot be built within the role's prompt limit.
+        """
+        prompt = self.prompt(assignments, results, working_copy)
+        return hashlib.sha256(f"{self._config.cache_salt}|{prompt}".encode()).hexdigest()
 
     def pending(
         self, assignments: Sequence[Assignment], results: Sequence[AssignmentResult]

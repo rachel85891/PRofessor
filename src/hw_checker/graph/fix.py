@@ -16,10 +16,10 @@ is never cached (`SuccessOnlyCache`), so the next run with the same key calls th
 import hashlib
 import json
 import operator
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable
 from typing import Annotated, NotRequired, TypedDict
 
-from langgraph.cache.base import BaseCache, FullKey, Namespace
+from langgraph.cache.base import BaseCache
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -43,6 +43,7 @@ from hw_checker.domain import (
 )
 from hw_checker.domain.errors import FixError, LLMOutputError
 from hw_checker.graph.guard import Update, guarded
+from hw_checker.graph.reply_cache import FIXER_FAILURE_CHANNELS, SuccessOnlyCache
 from hw_checker.services.fixing import (
     FixService,
     attempt_choice,
@@ -480,7 +481,8 @@ def build_fix_graph(
     builder.add_edge("give_up", END)
     builder.add_edge("propose", END)
     return builder.compile(
-        cache=SuccessOnlyCache(cache) if cache is not None else None, name="fix_repo"
+        cache=SuccessOnlyCache(cache, FIXER_FAILURE_CHANNELS) if cache is not None else None,
+        name="fix_repo",
     )
 
 
@@ -505,54 +507,3 @@ def _key(*parts: object) -> str:
     """A cache key: the SHA-256 of the parts as canonical JSON."""
     text = json.dumps(parts, sort_keys=True, default=str, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-class SuccessOnlyCache(BaseCache[object]):
-    """A cache that keeps only steps that did not fail.
-
-    A guarded step catches its failure and returns it as a normal update (`failed`), which
-    LangGraph would cache like a reply; replaying it would repeat the failure without a call.
-    """
-
-    def __init__(self, inner: BaseCache[object]) -> None:
-        super().__init__(serde=inner.serde)
-        self._inner = inner
-
-    def get(self, keys: Sequence[FullKey]) -> dict[FullKey, object]:
-        return self._inner.get(keys)
-
-    async def aget(self, keys: Sequence[FullKey]) -> dict[FullKey, object]:
-        return await self._inner.aget(keys)
-
-    def set(self, pairs: Mapping[FullKey, tuple[object, int | None]]) -> None:
-        kept = _succeeded(pairs)
-        if kept:
-            self._inner.set(kept)
-
-    async def aset(self, pairs: Mapping[FullKey, tuple[object, int | None]]) -> None:
-        kept = _succeeded(pairs)
-        if kept:
-            await self._inner.aset(kept)
-
-    def clear(self, namespaces: Sequence[Namespace] | None = None) -> None:
-        self._inner.clear(namespaces)
-
-    async def aclear(self, namespaces: Sequence[Namespace] | None = None) -> None:
-        await self._inner.aclear(namespaces)
-
-
-def _succeeded(
-    pairs: Mapping[FullKey, tuple[object, int | None]],
-) -> dict[FullKey, tuple[object, int | None]]:
-    """The entries whose node writes do not mark the step failed."""
-    return {key: entry for key, entry in pairs.items() if not _failed(entry[0])}
-
-
-def _failed(writes: object) -> bool:
-    """Whether a node's cached writes, `(channel, value)` pairs, set `failed`."""
-    if not isinstance(writes, Iterable):
-        return False
-    return any(
-        isinstance(write, tuple) and len(write) == 2 and write[0] == "failed" and write[1]
-        for write in writes
-    )

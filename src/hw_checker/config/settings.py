@@ -485,6 +485,9 @@ class JudgeRailsSettings(BaseModel):
     """The reviewer's candidates kept per repo: the highest severity, then confidence."""
     judge_context_lines: int = Field(default=8, ge=0, le=50)
     """Lines of code the judge sees above and below each candidate's evidence."""
+    cache_enabled: bool = True
+    """Reuses the reviewer's and the judge's replies for a prompt it already answered; off:
+    every round asks again."""
 
 
 class AuthoringSettings(BaseModel):

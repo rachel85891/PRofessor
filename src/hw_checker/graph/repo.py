@@ -1,32 +1,44 @@
 """Level 2: the subgraph that checks one repo against every assignment of the round."""
 
+import hashlib
 import logging
+from collections.abc import Callable
 
 from langgraph.cache.base import BaseCache
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import RetryPolicy
+from langgraph.types import CachePolicy, RetryPolicy
 
 from hw_checker.config.errors import ConfigurationError
 from hw_checker.domain import Assignment, RepoRunResult, RepoRunStatus
 from hw_checker.domain.effective_run import effective_run
-from hw_checker.domain.errors import LLMOutputError
+from hw_checker.domain.errors import HwCheckerError, LLMOutputError
 from hw_checker.domain.judge_merge import dedupe_judged, merge_review
 from hw_checker.graph.assignment import assignment_node_name, build_assignment_graph
 from hw_checker.graph.fix import build_fix_graph
 from hw_checker.graph.guard import Update, guarded
+from hw_checker.graph.reply_cache import RAILS_FAILURE_CHANNELS, SuccessOnlyCache
 from hw_checker.graph.services import GraphServices
 from hw_checker.graph.state import RepoInput, RepoOutput, RepoState
 from hw_checker.services.dependencies import hold_back_dependents
 
 RepoGraph = CompiledStateGraph[RepoState, None, RepoInput, RepoOutput]
 logger = logging.getLogger(__name__)
+DRAWING = "drawing"
+"""Stands for the missing inputs in the cache key of a partial state (graph drawing only)."""
+NOTHING_TO_ASK = "nothing-to-ask"
+"""The cache key of a repo for which the node asks nothing and returns no update."""
+UNRENDERABLE = "unrenderable"
+"""The cache key part of a repo whose prompt cannot be built; the step then fails, uncached."""
+REVIEW_KEY_INPUTS = ("repo", "selected_assignment_ids")
+JUDGE_KEY_INPUTS = ("repo", "selected_assignment_ids")
 
 
 def build_repo_graph(
     assignments: tuple[Assignment, ...],
     services: GraphServices,
     cache: BaseCache[object] | None = None,
+    rails_cache: BaseCache[object] | None = None,
 ) -> RepoGraph:
     """Build `fetch_repo → build_and_run → assignment_<id> (in parallel) →
     hold_back_dependents → record_repo → write_report`, then `fix_repo → update_report`
@@ -43,6 +55,11 @@ def build_repo_graph(
     replaces the results of the requirements whose `depends_on` names one that did not pass,
     in any assignment, so what is stored, reported and fixed reports it once. The fixer runs only on
     a fetched repo with assignment results (ADR 0021); `cache` keeps its LLM replies.
+
+    `rails_cache` keeps the replies of `review_repo` and `judge_findings` (never a failed
+    step), keyed by the prompt each would send, so a round on unchanged commits asks nothing.
+    It is compiled into this graph itself (in LangGraph 1.2.18 a subgraph does not inherit
+    its parent's cache). Without it, or without the rails, no node has a cache policy.
 
     Raises:
         ConfigurationError: `services.reviewing` is set without `validating` or `judging`.
@@ -90,6 +107,8 @@ def build_repo_graph(
         repo_id = state["repo"].repo_id
 
         def review() -> Update:
+            if rails_cache is not None:
+                logger.info("Cache miss: asking the reviewer")
             outcome = reviewing.review(
                 state["run_id"], selected(state), results, state["fetched"].working_copy
             )
@@ -150,6 +169,8 @@ def build_repo_graph(
         repo_id = state["repo"].repo_id
 
         def judge() -> Update:
+            if rails_cache is not None:
+                logger.info("Cache miss: asking the judge")
             outcome = judging.judge(
                 state["run_id"],
                 selected(state),
@@ -307,6 +328,48 @@ def build_repo_graph(
             return END
         return "fix_repo" if services.reviewing is None else "effective_findings"
 
+    # To draw the graph (Studio), LangGraph runs these on a state that may be partial or
+    # empty; then they return a fixed key. The service renders the prompt the node would
+    # send; the key is a hash of it, so the key never holds the student's code.
+    def review_key(state: RepoState) -> str:
+        reviewing = services.reviewing
+        if _partial(state, REVIEW_KEY_INPUTS):
+            return _fixed_key("review_repo", DRAWING)
+        results = state.get("assignment_results", [])
+        if (
+            reviewing is None
+            or "fetched" not in state
+            or state.get("errors")
+            or not reviewing.pending(selected(state), results)
+        ):
+            return _fixed_key("review_repo", NOTHING_TO_ASK)
+        try:
+            return reviewing.cache_key(selected(state), results, state["fetched"].working_copy)
+        except HwCheckerError as error:
+            return _fixed_key("review_repo", UNRENDERABLE, state["repo"].repo_id, str(error))
+
+    def judge_key(state: RepoState) -> str:
+        judging = services.judging
+        candidates = state.get("validated_findings", [])
+        if _partial(state, JUDGE_KEY_INPUTS):
+            return _fixed_key("judge_findings", DRAWING)
+        if judging is None or not candidates or "fetched" not in state:
+            return _fixed_key("judge_findings", NOTHING_TO_ASK)
+        try:
+            return judging.cache_key(
+                selected(state),
+                state.get("assignment_results", []),
+                state["fetched"].working_copy,
+                candidates,
+            )
+        except HwCheckerError as error:
+            return _fixed_key("judge_findings", UNRENDERABLE, state["repo"].repo_id, str(error))
+
+    def policy(
+        key_func: Callable[[RepoState], str],
+    ) -> CachePolicy[Callable[[RepoState], str]] | None:
+        return CachePolicy(key_func=key_func) if rails_cache is not None else None
+
     builder = StateGraph(RepoState, input_schema=RepoInput, output_schema=RepoOutput)
     builder.add_node("fetch_repo", fetch_repo)
     builder.add_node("build_and_run", build_and_run)
@@ -330,6 +393,7 @@ def build_repo_graph(
                 max_attempts=services.reviewing.reply_attempts,
                 retry_on=lambda error: isinstance(error, LLMOutputError),
             ),
+            cache_policy=policy(review_key),
         )
         builder.add_node("validate_findings", validate_findings)
         builder.add_node(
@@ -339,6 +403,7 @@ def build_repo_graph(
                 max_attempts=judge_attempts,
                 retry_on=lambda error: isinstance(error, LLMOutputError),
             ),
+            cache_policy=policy(judge_key),
         )
         builder.add_node("merge_findings", merge_findings)
         builder.add_edge(node_names or "build_and_run", "review_repo")
@@ -361,7 +426,12 @@ def build_repo_graph(
             builder.add_edge("effective_findings", "fix_repo")
         builder.add_edge("fix_repo", "update_report")
         builder.add_edge("update_report", END)
-    return builder.compile(name="check_repo")
+    reply_cache = (
+        SuccessOnlyCache(rails_cache, RAILS_FAILURE_CHANNELS)
+        if rails_cache is not None and services.reviewing is not None
+        else None
+    )
+    return builder.compile(cache=reply_cache, name="check_repo")
 
 
 def _judge_attempts(services: GraphServices) -> int:
@@ -371,6 +441,16 @@ def _judge_attempts(services: GraphServices) -> int:
             "The judge rails need a validation service and a judge along with the reviewer."
         )
     return services.judging.reply_attempts
+
+
+def _partial(state: RepoState, inputs: tuple[str, ...]) -> bool:
+    """Whether `state` lacks one of the keys a cache key is computed from."""
+    return any(name not in state for name in inputs)
+
+
+def _fixed_key(*parts: str) -> str:
+    """A cache key that does not depend on the prompt: the SHA-256 of the parts."""
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
 def _after_fetch(state: RepoState) -> str:
