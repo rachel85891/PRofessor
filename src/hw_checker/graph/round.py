@@ -28,6 +28,7 @@ def build_round_graph(
     max_parallel_repos: int,
     checkpointer: Checkpointer = None,
     cache: BaseCache[object] | None = None,
+    rails_cache: BaseCache[object] | None = None,
 ) -> RoundGraph:
     """Build `start_round → check_repo (Send per repo) → finish_round → write_judge_diff →
     write_round_report → update_status → approval_gate`, with `approval_gate →
@@ -40,7 +41,7 @@ def build_round_graph(
     checkpointer the graph uses its caller's (the LangGraph dev server supplies one); the
     approval gate needs one as soon as a proposal is pending. `cache` keeps the fixer's LLM
     replies (it is passed down to the fixer subgraph), so a round on the same commits does
-    not pay again.
+    not pay again; `rails_cache` does the same for the reviewer's and the judge's replies.
     """
     built_versions = {assignment.id: assignment.source_hash for assignment in assignments}
 
@@ -166,7 +167,7 @@ def build_round_graph(
 
     builder = StateGraph(RoundState, input_schema=RoundInput, output_schema=RoundOutput)
     builder.add_node("start_round", start_round)
-    builder.add_node("check_repo", build_repo_graph(assignments, services, cache))
+    builder.add_node("check_repo", build_repo_graph(assignments, services, cache, rails_cache))
     builder.add_node("finish_round", finish_round)
     builder.add_node("write_judge_diff", write_judge_diff)
     builder.add_node("write_round_report", write_round_report)

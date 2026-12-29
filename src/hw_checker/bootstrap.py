@@ -674,6 +674,7 @@ def build_round_graph_from_settings(
         settings.max_parallel_repos,
         checkpointer,
         fixer_cache(settings),
+        judge_rails_cache(settings),
     )
 
 

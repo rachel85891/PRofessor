@@ -6,10 +6,12 @@ repeat the failure without a call. `SuccessOnlyCache` drops such an entry before
 stored, so the next run with the same key asks again.
 """
 
+import logging
 from collections.abc import Collection, Iterable, Mapping, Sequence
 
 from langgraph.cache.base import BaseCache, FullKey, Namespace
 
+logger = logging.getLogger(__name__)
 FIXER_FAILURE_CHANNELS = ("failed",)
 """The channel a failed fixer step sets."""
 RAILS_FAILURE_CHANNELS = ("round_errors",)
@@ -28,10 +30,14 @@ class SuccessOnlyCache(BaseCache[object]):
         self._failure_channels = frozenset(failure_channels)
 
     def get(self, keys: Sequence[FullKey]) -> dict[FullKey, object]:
-        return self._inner.get(keys)
+        found = self._inner.get(keys)
+        _log_hits(found)
+        return found
 
     async def aget(self, keys: Sequence[FullKey]) -> dict[FullKey, object]:
-        return await self._inner.aget(keys)
+        found = await self._inner.aget(keys)
+        _log_hits(found)
+        return found
 
     def set(self, pairs: Mapping[FullKey, tuple[object, int | None]]) -> None:
         kept = self._succeeded(pairs)
@@ -66,3 +72,9 @@ class SuccessOnlyCache(BaseCache[object]):
             and write[1]
             for write in writes
         )
+
+
+def _log_hits(found: Mapping[FullKey, object]) -> None:
+    """One line per reply taken from the cache: the node's name only, never a key or a reply."""
+    for namespace, _ in found:
+        logger.info("Cache hit: %s", namespace[-1])
