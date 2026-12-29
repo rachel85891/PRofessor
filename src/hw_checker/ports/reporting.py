@@ -28,6 +28,8 @@ class RepoReport(DomainModel):
     """The title of every requirement of the round, by requirement id."""
     fix: FixOutcome | None = None
     """What the fixer did for the repo; None when it did not run."""
+    edited: bool = False
+    """True for the report regenerated after the developer's edits (`<repo_id>.edited.md`)."""
 
 
 class RoundReport(DomainModel):

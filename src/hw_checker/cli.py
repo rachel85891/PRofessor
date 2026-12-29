@@ -6,11 +6,13 @@ This is the only module that writes to stdout and stderr; everything else logs.
 """
 
 import argparse
+import getpass
 import sys
 import time
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, TextIO, get_args
 
 from langchain_core.runnables import RunnableConfig
@@ -20,17 +22,21 @@ from pydantic import BaseModel
 from hw_checker.bootstrap import (
     build_authoring_graph_from_settings,
     build_authoring_service,
+    build_report_edit_services,
     build_round_graph_from_settings,
+    build_status_tools,
     open_author_llm,
     open_checkpointer,
     open_llm_client,
     open_round_llm,
     remove_round_leftovers,
     require_tracing_off,
+    status_workbook_path,
 )
 from hw_checker.config.logging_setup import configure_logging
 from hw_checker.config.settings import LlmProvider, LlmSettings, Settings, load_settings
 from hw_checker.domain import (
+    EditAction,
     GateDecision,
     PublishOutcome,
     PublishRecord,
@@ -39,6 +45,7 @@ from hw_checker.domain import (
     RosterWarning,
     RunStatus,
     RunSummary,
+    Severity,
     new_run_id,
 )
 from hw_checker.domain.authoring import (
@@ -48,9 +55,13 @@ from hw_checker.domain.authoring import (
     AuthoringPrompt,
 )
 from hw_checker.domain.errors import HwCheckerError, LLMError
+from hw_checker.domain.review import EffectiveFinding, ReportEdit
 from hw_checker.graph import AUTHORING_RUN, AuthoringInput, RoundGraph, RoundInput
 from hw_checker.ports import LLMClient
 from hw_checker.reporting.wording import describe_checked_commit, describe_roster_counts
+from hw_checker.services.assignments import AssignmentCatalogService
+from hw_checker.services.report_edits import ReportEditView
+from hw_checker.services.reports import ReportService
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -62,6 +73,14 @@ LLM_CHECK_PROMPT = (
 )
 """The synthetic prompt `llm-check` sends to each role's model; never student data."""
 LLM_CHECK_ANSWER = "pong"
+NOT_REFRESHED_NOTE = (
+    "The status workbook and round.md are not refreshed: run status --roster PATH for the status."
+)
+"""Said after every `report` change: the edits reach only the edited report file."""
+STATUS_NOT_WRITTEN = "The status workbook was not written (see the log)."
+MARK_LOWERED = "lowered by the judge"
+MARK_REWORDED = "reworded by the judge"
+MARK_EDITED = "edited by you"
 INTERRUPT_KEY = "__interrupt__"
 """Where LangGraph puts the open interrupts in the output of an interrupted run."""
 
@@ -126,6 +145,55 @@ def build_parser() -> argparse.ArgumentParser:
         help="send one synthetic prompt to each LLM role's model (checks key, models, network)",
     )
     _add_assignment_commands(commands)
+    _add_report_commands(commands)
+    status_parser = commands.add_parser(
+        "status",
+        help="rebuild the status workbook from the stored runs and report edits "
+        "(fetches, builds and runs nothing)",
+    )
+    status_parser.add_argument("--roster", required=True, help="path of the roster .xlsx file")
+    return parser
+
+
+def _add_report_commands(commands: "argparse._SubParsersAction[Any]") -> None:
+    report = commands.add_parser(
+        "report",
+        help="edit what a stored repo report shows; writes <repo_id>.edited.md and leaves "
+        "round.md and the status workbook as they are",
+        description="Edit what a stored repo report shows. Every change writes "
+        "<repo_id>.edited.md next to the report the round wrote, which stays as it was. "
+        "round.md, counts.csv and the status workbook are not refreshed: run "
+        "'status --roster PATH' for the status.",
+    )
+    actions = report.add_subparsers(dest="report_action", required=True)
+    for name, text in (
+        ("list", "show the findings the report shows and the ones left out"),
+        ("history", "show every edit, in the order saved"),
+    ):
+        _add_report_target(actions.add_parser(name, help=text))
+    changes: tuple[tuple[str, EditAction, str], ...] = (
+        ("remove", EditAction.REMOVE, "take a shown finding out of the report"),
+        ("restore", EditAction.RESTORE, "put back a finding the judge rejected or you removed"),
+        ("severity", EditAction.SET_SEVERITY, "set the severity of a shown finding"),
+        ("reword", EditAction.REWORD, "set the English message of a shown finding"),
+        ("undo", EditAction.UNDO, "cancel your last edit of a finding"),
+    )
+    for name, action, text in changes:
+        parser = _add_report_target(actions.add_parser(name, help=text))
+        parser.set_defaults(edit_action=action)
+        parser.add_argument("finding_id", help="the finding's id (see: report list)")
+        if action is EditAction.SET_SEVERITY:
+            parser.add_argument("severity", type=Severity, choices=list(Severity))
+        if action is EditAction.REWORD:
+            parser.add_argument("message", help="the new message")
+        if action is not EditAction.UNDO:
+            parser.add_argument("--note", help="why you made the edit")
+        parser.add_argument("--actor", help="who edits (default: the operating system user)")
+
+
+def _add_report_target(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    parser.add_argument("run_id", help="the round's run id")
+    parser.add_argument("repo_id", help="the repo's id (owner__name)")
     return parser
 
 
@@ -184,6 +252,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return approve_round(settings, args, sys.stdout)
         if args.command == "assignment":
             return run_assignment_command(settings, args, sys.stdout)
+        if args.command == "report":
+            return run_report_command(settings, args, sys.stdout)
+        if args.command == "status":
+            return refresh_status(settings, args, sys.stdout)
         return run_round(settings, args, sys.stdout)
     except HwCheckerError as error:
         print(f"Error: {error}", file=sys.stderr)
@@ -358,6 +430,147 @@ def print_authoring(output: dict[str, Any], out: TextIO) -> int:
     return EXIT_FAILED
 
 
+def refresh_status(settings: Settings, args: argparse.Namespace, out: TextIO) -> int:
+    """Rebuild the status workbook from the stored runs and report edits.
+
+    Nothing is fetched, built or run, and no LLM is called. Returns 1 when the workbook
+    could not be written (for example, it is open in Excel).
+
+    Raises:
+        HwCheckerError: the roster or the assignments cannot be read, or storage failed.
+    """
+    tools = build_status_tools(settings)
+    roster = tools.roster.load(Path(args.roster))
+    entries = tools.roster.entries(roster, roster.repos)
+    written = tools.status.update(entries, tools.assignments.list_assignments())
+    print_roster_warnings(roster.warnings, out)
+    if not written:
+        print(STATUS_NOT_WRITTEN, file=out)
+        return EXIT_FAILED
+    print(f"Status workbook: {status_workbook_path(settings)}", file=out)
+    return EXIT_OK
+
+
+def run_report_command(settings: Settings, args: argparse.Namespace, out: TextIO) -> int:
+    """Run one `report` command: list or history, or an edit of one finding.
+
+    An edit is checked, saved, and then the edited report is written; a refused edit
+    changes nothing. The round's `round.md` and the status workbook are not refreshed.
+
+    Raises:
+        HwCheckerError: the run or repo is unknown, the edit does not fit, or storage failed.
+    """
+    tools = build_report_edit_services(settings)
+    if args.report_action == "list":
+        print_effective(tools.edits.view(args.run_id, args.repo_id), out)
+        return EXIT_OK
+    if args.report_action == "history":
+        print_history(tools.edits.history(args.run_id, args.repo_id), out)
+        return EXIT_OK
+    view = tools.edits.apply(
+        args.run_id,
+        args.repo_id,
+        args.finding_id,
+        args.edit_action,
+        severity=getattr(args, "severity", None),
+        message=getattr(args, "message", None),
+        note=getattr(args, "note", None),
+        actor=args.actor or getpass.getuser(),
+    )
+    print_effective(view, out)
+    code = _write_edited_report(tools.reports, tools.assignments, view, out)
+    print(NOT_REFRESHED_NOTE, file=out)
+    return code
+
+
+def _write_edited_report(
+    reports: ReportService, assignments: AssignmentCatalogService, view: ReportEditView, out: TextIO
+) -> int:
+    try:
+        path = reports.write_edited_repo_report(
+            view.run_id,
+            view.assignment_id,
+            view.repo_run,
+            assignments.list_assignments(),
+            view.edits,
+        )
+    except HwCheckerError as error:
+        print(f"The edit was saved, but the edited report was not written: {error}", file=out)
+        return EXIT_FAILED
+    print(f"Edited report: {path}", file=out)
+    return EXIT_OK
+
+
+def print_effective(view: ReportEditView, out: TextIO) -> None:
+    """Print what the report shows, then the findings it leaves out: rejected by the judge,
+    not judged, and removed by you."""
+    effective = view.effective
+    print(f"Report of {view.repo_run.repo.repo_id} in {view.run_id}", file=out)
+    print(f"Shown ({len(effective.shown)}):", file=out)
+    for item in effective.shown:
+        print(f"  {_shown_line(item)}", file=out)
+    if effective.rejected:
+        print(f"Rejected by the judge ({len(effective.rejected)}):", file=out)
+        for rejected in effective.rejected:
+            finding = rejected.finding
+            print(f"  {finding.id}  {finding.requirement_id}  {rejected.reason}", file=out)
+    if effective.not_judged:
+        print(f"Not judged ({len(effective.not_judged)}):", file=out)
+        for finding in effective.not_judged:
+            print(
+                f"  {finding.id}  {finding.requirement_id}  {_first_line(finding.message_en)}",
+                file=out,
+            )
+    if effective.removed_by_user:
+        print(f"Removed by you ({len(effective.removed_by_user)}):", file=out)
+        for item in effective.removed_by_user:
+            print(f"  {_shown_line(item)}", file=out)
+
+
+def print_history(edits: Sequence[ReportEdit], out: TextIO) -> None:
+    """Print each edit: time, actor, action, finding, what changed, and the note."""
+    if not edits:
+        print("No edits.", file=out)
+    for edit in edits:
+        parts = [
+            edit.created_at.strftime("%Y-%m-%d %H:%M"),
+            edit.actor,
+            edit.action.value,
+            edit.finding_id,
+            _change_of(edit),
+        ]
+        line = "  ".join(part for part in parts if part)
+        print(f"{line}  (note: {edit.note})" if edit.note else line, file=out)
+
+
+def _change_of(edit: ReportEdit) -> str:
+    if edit.action is EditAction.SET_SEVERITY:
+        return f"{edit.before_severity} -> {edit.after_severity}"
+    if edit.action is EditAction.REWORD:
+        before, after = edit.before_message or "", edit.after_message or ""
+        return f'"{_first_line(before)}" -> "{_first_line(after)}"'
+    return ""
+
+
+def _shown_line(item: EffectiveFinding) -> str:
+    finding = item.finding
+    marks = [
+        mark
+        for mark, applies in (
+            (MARK_LOWERED, item.lowered_from is not None),
+            (MARK_REWORDED, item.original_message is not None),
+            (MARK_EDITED, item.edited_by_user),
+        )
+        if applies
+    ]
+    line = f"{finding.id}  {finding.requirement_id}  {item.severity}  {_first_line(item.message)}"
+    return f"{line}  [{'; '.join(marks)}]" if marks else line
+
+
+def _first_line(text: str) -> str:
+    return text.strip().splitlines()[0] if text.strip() else ""
+
+
 def llm_check(
     settings: Settings,
     out: TextIO,
@@ -430,15 +643,20 @@ def print_summary(
         print("  No repos were checked.", file=out)
     if summary.roster:
         print(f"Roster: {describe_roster_counts(summary.roster_counts)}", file=out)
-    if roster_warnings:
-        print(f"Roster warnings ({len(roster_warnings)}):", file=out)
-        for warning in roster_warnings:
-            print(f"  - {warning.message}", file=out)
+    print_roster_warnings(roster_warnings, out)
     for error in round_errors:
         print(f"Round error: {error}", file=out)
     print(f"Run id: {summary.run_id}", file=out)
     if summary.round_report is not None:
         print(f"Round report: {summary.round_report}", file=out)
+
+
+def print_roster_warnings(roster_warnings: Sequence[RosterWarning], out: TextIO) -> None:
+    """Print the roster's warnings, if there are any."""
+    if roster_warnings:
+        print(f"Roster warnings ({len(roster_warnings)}):", file=out)
+        for warning in roster_warnings:
+            print(f"  - {warning.message}", file=out)
 
 
 def print_gate(run_id: str, interrupts: Sequence[Any], out: TextIO) -> None:

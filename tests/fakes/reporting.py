@@ -31,7 +31,8 @@ class FakeReportWriter:
         if repo_id in self._failing_repos:
             raise StorageError(f"Cannot write the report {repo_id}.md: disk full")
         self.repo_reports.append(report)
-        return FAKE_REPORTS_DIR / report.run_id / f"{repo_id}.md"
+        suffix = ".edited" if report.edited else ""
+        return FAKE_REPORTS_DIR / report.run_id / f"{repo_id}{suffix}.md"
 
     def write_round_report(self, report: RoundReport) -> RoundReportFiles:
         if self._round_fails:

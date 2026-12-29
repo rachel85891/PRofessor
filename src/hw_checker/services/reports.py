@@ -41,6 +41,7 @@ class ReportService:
         partner: str | None = None,
         fix: FixOutcome | None = None,
         edits: Sequence[ReportEdit] = (),
+        edited: bool = False,
     ) -> Path:
         """Write the reviewer's report for one repo and return its path.
 
@@ -48,6 +49,8 @@ class ReportService:
         `fix` is what the fixer did, when it ran: the proposal, or why there is none. The
         report shows the effective findings: the judge's work and `edits` applied; a
         candidate the judge rejected, or could not check, is only in the judge diff.
+
+        `edited` marks a report regenerated after the developer's edits.
 
         Raises:
             ReviewError: an edit does not fit the repo run's findings.
@@ -63,10 +66,32 @@ class ReportService:
                 partner=partner,
                 requirement_titles=titles,
                 fix=fix,
+                edited=edited,
             )
         )
         logger.info("Repo report written")
         return path
+
+    def write_edited_repo_report(
+        self,
+        run_id: str,
+        assignment_id: str,
+        repo_run: RepoRunResult,
+        assignments: tuple[Assignment, ...],
+        edits: Sequence[ReportEdit],
+    ) -> Path:
+        """Write `<repo_id>.edited.md`: the repo report with the developer's `edits` applied.
+
+        The report the graph wrote is not touched. It has no partner line and no fixer
+        section, because those are not stored.
+
+        Raises:
+            ReviewError: an edit does not fit the repo run's findings.
+            StorageError: the report cannot be written.
+        """
+        return self.write_repo_report(
+            run_id, assignment_id, repo_run, assignments, edits=edits, edited=True
+        )
 
     def write_judge_diff(
         self,

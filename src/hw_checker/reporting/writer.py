@@ -49,6 +49,8 @@ REPORTS_FOLDER = "reports"
 ROUND_REPORT = "round.md"
 COUNTS_FILE = "counts.csv"
 JUDGE_DIFF_REPORT = "judge_diff.md"
+EDITED_REPORT_SUFFIX = ".edited"
+"""`<repo_id>.edited.md`: the report regenerated after edits, next to the graph's own."""
 SHORT_SHA_LENGTH = 7
 UNKNOWN_REQUIREMENT = "(requirement not in the round's assignments)"
 NOT_SAVED = "not saved"
@@ -209,7 +211,8 @@ class MarkdownReportWriter:
         self._templates.filters["fence"] = code_fence
 
     def write_repo_report(self, report: RepoReport) -> Path:
-        """Write `<repo_id>.md` for one repo and return its path.
+        """Write `<repo_id>.md` for one repo, or `<repo_id>.edited.md` for an edited report,
+        and return its path.
 
         Raises:
             StorageError: the report cannot be written.
@@ -231,7 +234,8 @@ class MarkdownReportWriter:
             assignments=[_assignment_line(result) for result in repo_run.assignment_results],
             not_evaluated=_not_evaluated(report),
         )
-        path = self._reports_dir(report.run_id) / f"{repo_run.repo.repo_id}.md"
+        suffix = EDITED_REPORT_SUFFIX if report.edited else ""
+        path = self._reports_dir(report.run_id) / f"{repo_run.repo.repo_id}{suffix}.md"
         _write(path, _markdown(text))
         return path
 
