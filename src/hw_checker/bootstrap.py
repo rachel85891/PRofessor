@@ -13,9 +13,9 @@ import os
 import pkgutil
 import sqlite3
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -66,12 +66,14 @@ from hw_checker.config.settings import (
     FixerSettings,
     GitHubSettings,
     LlmProvider,
+    LlmRole,
     LlmSettings,
     RunnerSettings,
     Settings,
     StepLimits,
     load_settings,
 )
+from hw_checker.domain import JudgeReply, ReviewerReply
 from hw_checker.domain.errors import ExecutionEnvironmentError
 from hw_checker.graph import (
     AuthoringGraph,
@@ -110,6 +112,8 @@ CLONES_FOLDER = "clones"
 RUNS_FOLDER = "runs"
 CHECKPOINTS_FILE = "checkpoints.sqlite"
 FIXER_CACHE_FILE = "fixer_cache.sqlite"
+JUDGE_RAILS_CACHE_FILE = "judge_rails_cache.sqlite"
+"""`<workspace>/judge_rails_cache.sqlite`: the reviewer's and the judge's replies (private)."""
 STATUS_FOLDER = "status"
 STATUS_WORKBOOK = "hw-status.xlsx"
 """`<workspace>/status/hw-status.xlsx`: the status workbook (private, never in git)."""
@@ -489,11 +493,7 @@ def fixer_config(settings: Settings) -> FixerConfig:
     """
     fixer: FixerSettings = settings.fixer
     llm = settings.llm
-    llm_shaping = _without_secrets(llm.model_dump(exclude=LLM_SETTINGS_NOT_SHAPING_REPLIES))
-    if isinstance(llm_shaping, dict):
-        _without_other_roles(llm_shaping)
-        if not llm_shaping["role_providers"]:
-            del llm_shaping["role_providers"]
+    llm_shaping = _reply_shaping_llm(llm, lambda role: role != NOT_THE_FIXERS_ROLE, PER_ROLE_MAPS)
     shaping = {"fixer": fixer.model_dump(mode="json"), "llm": llm_shaping}
     salt = hashlib.sha256(json.dumps(shaping, sort_keys=True, default=str).encode()).hexdigest()
     return FixerConfig(
@@ -520,13 +520,21 @@ PER_ROLE_LLM_SETTINGS = (
     "role_output_modes",
 )
 """The `llm` settings that map a role to a value of its own."""
+PER_ROLE_MAPS: tuple[tuple[str, ...], ...] = tuple((name,) for name in PER_ROLE_LLM_SETTINGS)
+"""Where `PER_ROLE_LLM_SETTINGS` sit in a dump of the `llm` settings."""
+MODEL_MAPS: tuple[tuple[str, ...], ...] = (("roles",), ("copilot", "roles"))
+"""Where the model of each role sits in a dump of the `llm` settings (one map per provider)."""
 NOT_THE_FIXERS_ROLE = "reviewer"
 """The role whose entries in `PER_ROLE_LLM_SETTINGS` never shape a fixer reply."""
 
 
 def reviewer_config(settings: Settings) -> ReviewerConfig:
     """The review service's configuration, from `judge_rails` and the reviewer role's prompt
-    limit."""
+    limit, with the cache salt of the reviewer's replies."""
+    return replace(_reviewer_limits(settings), cache_salt=reviewer_cache_salt(settings))
+
+
+def _reviewer_limits(settings: Settings) -> ReviewerConfig:
     rails = settings.judge_rails
     return ReviewerConfig(
         max_review_chars=rails.max_review_chars,
@@ -541,7 +549,12 @@ def reviewer_config(settings: Settings) -> ReviewerConfig:
 
 
 def judge_config(settings: Settings) -> JudgeConfig:
-    """The judge's configuration, from `judge_rails` and the judge role's prompt limit."""
+    """The judge's configuration, from `judge_rails` and the judge role's prompt limit, with
+    the cache salt of the judge's replies."""
+    return replace(_judge_limits(settings), cache_salt=judge_cache_salt(settings))
+
+
+def _judge_limits(settings: Settings) -> JudgeConfig:
     rails = settings.judge_rails
     return JudgeConfig(
         max_prompt_chars=settings.llm.role_prompt_limit("judge"),
@@ -550,12 +563,60 @@ def judge_config(settings: Settings) -> JudgeConfig:
     )
 
 
-def _without_other_roles(llm_shaping: dict[str, Any]) -> None:
-    """Remove the reviewer's entry from each per-role map of the `llm` dump, in place."""
-    for name in PER_ROLE_LLM_SETTINGS:
-        llm_shaping[name] = {
-            role: value for role, value in llm_shaping[name].items() if role != NOT_THE_FIXERS_ROLE
-        }
+def reviewer_cache_salt(settings: Settings) -> str:
+    """The salt of the reviewer's cached replies (the rails' cache): changes with the
+    reviewer's configuration, the `llm` settings that shape a reply (its own entries in the
+    per-role maps only) and the reply model's schema; never with a secret or the judge's
+    model."""
+    return _role_cache_salt(settings, "reviewer", asdict(_reviewer_limits(settings)), ReviewerReply)
+
+
+def judge_cache_salt(settings: Settings) -> str:
+    """The salt of the judge's cached replies: as `reviewer_cache_salt`, for the judge."""
+    return _role_cache_salt(settings, "judge", asdict(_judge_limits(settings)), JudgeReply)
+
+
+def _role_cache_salt(
+    settings: Settings, role: LlmRole, config: dict[str, Any], reply_model: type[BaseModel]
+) -> str:
+    """The SHA-256 of one role's service config, the `llm` settings that shape its replies
+    (this role's entries only) and its reply model's JSON schema."""
+    llm = settings.llm
+    shaping = {
+        "role": role,
+        "config": config,
+        "llm": _reply_shaping_llm(llm, lambda name: name == role, (*PER_ROLE_MAPS, *MODEL_MAPS)),
+        "provider": llm.role_provider(role),
+        "model": llm.role_models()[role],
+        "reply_schema": reply_model.model_json_schema(),
+    }
+    return hashlib.sha256(
+        json.dumps(shaping, sort_keys=True, default=str, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _reply_shaping_llm(
+    llm: LlmSettings, wanted: Callable[[str], bool], role_maps: Sequence[tuple[str, ...]]
+) -> object:
+    """The `llm` settings that can shape a reply, no secret, with only the entries of the
+    roles `wanted` keeps in `role_maps`; an empty `role_providers` is left out."""
+    dumped = _without_secrets(llm.model_dump(exclude=LLM_SETTINGS_NOT_SHAPING_REPLIES))
+    if isinstance(dumped, dict):
+        _keep_roles(dumped, wanted, role_maps)
+        if not dumped["role_providers"]:
+            del dumped["role_providers"]
+    return dumped
+
+
+def _keep_roles(
+    llm_shaping: dict[str, Any], wanted: Callable[[str], bool], role_maps: Sequence[tuple[str, ...]]
+) -> None:
+    """Keep only the roles `wanted` in each per-role map of the `llm` dump, in place."""
+    for path in role_maps:
+        holder = llm_shaping
+        for step in path[:-1]:
+            holder = holder[step]
+        holder[path[-1]] = {role: value for role, value in holder[path[-1]].items() if wanted(role)}
 
 
 def _without_secrets(value: object) -> object:
@@ -574,6 +635,21 @@ def fixer_cache(settings: Settings) -> SqliteCache[object] | None:
     if not settings.fixer.enabled:
         return None
     path = settings.workspace_dir / FIXER_CACHE_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return SqliteCache(path=str(path), serde=checkpoint_serializer())
+
+
+def judge_rails_cache(settings: Settings) -> SqliteCache[object] | None:
+    """The reviewer's and the judge's reply cache, `<workspace>/judge_rails_cache.sqlite`;
+    None when the rails or `judge_rails.cache_enabled` are off.
+
+    It keeps replies that quote students' code: the file is private, never committed, and can
+    be deleted at any time.
+    """
+    rails = settings.judge_rails
+    if not (rails.enabled and rails.cache_enabled):
+        return None
+    path = settings.workspace_dir / JUDGE_RAILS_CACHE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     return SqliteCache(path=str(path), serde=checkpoint_serializer())
 
