@@ -8,6 +8,7 @@ It can never raise a severity. A student's code goes into the prompt as data bet
 `<student_file>` delimiters; nothing is logged but counts, durations and tokens.
 """
 
+import hashlib
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -65,6 +66,8 @@ class JudgeConfig:
     """Lines of code shown above and below each candidate's evidence."""
     reply_attempts: int = 1
     """Runs of the judge step when its reply cannot be parsed (the graph's RetryPolicy)."""
+    cache_salt: str = ""
+    """Changes whenever a setting that shapes a reply changes (bootstrap computes it)."""
 
 
 class JudgeService:
@@ -88,6 +91,23 @@ class JudgeService:
     def reply_attempts(self) -> int:
         """How many times the judge step runs when its reply cannot be parsed."""
         return self._config.reply_attempts
+
+    def cache_key(
+        self,
+        assignments: Sequence[Assignment],
+        results: Sequence[AssignmentResult],
+        working_copy: Path,
+        candidates: Sequence[Finding],
+    ) -> str:
+        """The key of the judge's reply for these candidates: the SHA-256 of the role's cache
+        salt and the prompt it would send. The prompt holds the candidates, their
+        requirements and the code around them, so a changed reviewer reply changes the key.
+
+        Raises:
+            FixError: the prompt is longer than the role's prompt limit.
+        """
+        prompt = self.prompt(assignments, results, working_copy, candidates)
+        return hashlib.sha256(f"{self._config.cache_salt}|{prompt}".encode()).hexdigest()
 
     def judge(
         self,
