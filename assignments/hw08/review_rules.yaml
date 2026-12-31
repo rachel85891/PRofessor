@@ -1,0 +1,216 @@
+# Approved by the developer on 2026-12-31 (written by hand: assignment approve could not run, the authoring session was in a failed state).
+rules:
+- id: hw08-rating-entity-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When the Rating entity's namespace is not the Entities project's namespace, or it lacks one of
+    the properties RatingId, Host, Method, Path, Referer, UserAgent, RecordDate, add one note above the
+    `namespace` line (or above the class), in the wording of this rule's example; never change a namespace,
+    a `using` or a property.
+  files:
+  - .cs
+  when_found:
+  - hw08-entity-namespace
+  - hw08-rating-entity
+  origin:
+    source: intake
+    quote: The Rating entity is in the same namespace as the other entities
+    item: requirements.clean_code.1
+  status: approved
+  note_section: for_you
+  example:
+    file: Entities/Rating.cs
+    find: namespace Store.Entities.Models;
+    replace: '//The assignment asks the Rating entity to be in the same namespace as the other entities
+      (Store.Entities)
+
+      namespace Store.Entities.Models;'
+  approved_notes:
+  - words: Rating entity to be in the same namespace as the other entities
+    what: the note about the Rating entity's namespace
+  never_a_violation: The note of rule {rule:hw08-rating-entity-note} about the Rating entity's namespace.
+- id: hw08-rating-layers-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: When the Rating business-logic interface or class (the task calls them IRatingBL and RatingBL, but any name is accepted) is missing or has no method that takes a Rating, or the Rating data
+    class has no interface or no such method, add one note above the class (above the controller or the
+    middleware if the class does not exist), in the wording of this rule's example; never write the class
+    or the interface. The data class may have any name.
+  files:
+  - .cs
+  when_found:
+  - hw08-ratingbl-interface
+  - hw08-ratingbl-class
+  - hw08-rating-dl-interface
+  - hw08-rating-dl-method
+  origin:
+    source: intake
+    quote: There is a Rating business-logic class (IRatingBL and RatingBL) and a Rating data class with
+      an interface, each with a method that takes a Rating
+    item: requirements.architecture.2
+  status: approved
+  note_section: for_you
+  example:
+    file: Services/RatingBL.cs
+    find: '    public class RatingBL'
+    replace: "    //The assignment asks for IRatingBL and RatingBL, and a Rating data class with an interface,\
+      \ each with a method that receives a Rating\n    public class RatingBL"
+  approved_notes:
+  - words: each with a method that receives a Rating
+    what: the note about the Rating business-logic and data classes
+  never_a_violation: The note of rule {rule:hw08-rating-layers-note} about the Rating business-logic and
+    data classes.
+- id: hw08-adonet-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: 'ADO.NET is taught in HW8, so a note may point at an HW8 requirement about the insert: ADO.NET
+    (`SqlConnection`, `SqlCommand`) and not the DbContext, a `using` for the connection, SQL parameters
+    instead of joined text, the table `RATING` and its columns, and no `RATING_ID`. Add one note above
+    the line of the insert (above the data class if there is no such line), in the wording of this rule''s
+    example; never rewrite the insert, add a parameter or change the SQL.'
+  files:
+  - .cs
+  when_found:
+  - hw08-dl-adonet
+  - hw08-dl-no-dbcontext
+  - hw08-sqlconnection-disposed
+  - hw08-sql-parameters
+  - hw08-sql-no-concat
+  - hw08-sql-names
+  - hw08-no-rating-id
+  origin:
+    source: intake
+    quote: The insert uses SQL parameters, not text joined from the values
+    item: requirements.general.2
+  status: approved
+  note_section: for_you
+  example:
+    file: Repositories/RatingDL.cs
+    find: '            command.CommandText = "INSERT INTO RATING (HOST) VALUES (''" + rating.Host + "'')";'
+    replace: "            //The assignment asks the insert to use SQL parameters (command.Parameters),\
+      \ not text joined from the values\n            command.CommandText = \"INSERT INTO RATING (HOST)\
+      \ VALUES ('\" + rating.Host + \"')\";"
+  approved_notes:
+  - words: insert to use SQL parameters
+    what: the note about an insert built from joined text
+  never_a_violation: The note of rule {rule:hw08-adonet-note} about the ADO.NET insert.
+- id: hw08-middleware-note
+  applies_to:
+  - fixer
+  - judge
+  kind: note_only
+  text: 'Middleware is taught in HW8, so a note may point at an HW8 requirement about it: `IRatingBL`
+    received in `Invoke`, not in the constructor; the six fields filled from the `HttpContext`; the branch
+    for api URLs in `Program` (`Map`, `MapWhen` or `UseWhen`, any condition on "api") with `UseRouting`
+    before the Middleware and `UseEndpoints` after it; the call to the next step; and awaiting the save.
+    Add one note above the line that has the problem, in the wording of this rule''s example; never change
+    the code. A path check inside the Middleware, `DateTime.Now` or `DateTime.UtcNow`, and an insert that
+    is returned instead of awaited are accepted: for them write only a short, minor comment.'
+  files:
+  - .cs
+  when_found:
+  - hw08-invoke-takes-bl
+  - hw08-ctor-not-takes-bl
+  - hw08-invoke-fills
+  - hw08-api-branch
+  - hw08-routing-order
+  - hw08-calls-next
+  - hw08-save-awaited
+  origin:
+    source: intake
+    quote: The Middleware's Invoke method takes IRatingBL as a parameter; the Middleware's constructor
+      does not take it
+    item: requirements.architecture.4
+  status: approved
+  note_section: for_you
+  example:
+    file: Middleware/RatingMiddleware.cs
+    find: '        public RatingMiddleware(RequestDelegate next, IRatingBL ratingBL)'
+    replace: "        //The assignment asks to receive IRatingBL in the Invoke method, not in the constructor\
+      \ of the Middleware\n        public RatingMiddleware(RequestDelegate next, IRatingBL ratingBL)"
+  approved_notes:
+  - words: receive IRatingBL in the Invoke method
+    what: the note about IRatingBL taken in the Middleware's constructor
+  never_a_violation: The note of rule {rule:hw08-middleware-note} about the Rating Middleware.
+- id: hw08-async-ado-not-asked
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'Never mention async ADO.NET (`ExecuteNonQueryAsync`, `OpenAsync`) in a note about the Rating
+    insert: the task does not ask for it.'
+  origin:
+    source: intake
+    quote: 'async ADO.NET (ExecuteNonQueryAsync): the task does not ask for it'
+    item: lecturer_decisions.not_to_mention.1
+  status: approved
+  forbidden_text:
+  - pattern: \b(?:ExecuteNonQuery|Open)Async\b
+    ignore_case: true
+    new_only: true
+    message: added text must never mention async ADO.NET (the task does not ask for it)
+- id: hw08-rating-mapping-not-judged
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'Never mention the DbContext mapping of `Rating` (it is for reference only: the insert does not
+    use it), or the column types and lengths of the `RATING` table.'
+  origin:
+    source: intake
+    quote: The DbContext mapping of Rating (the Context file in the task folder), and the column types
+      and lengths of the table
+    item: lecturer_decisions.not_to_mention.2
+  status: approved
+- id: hw08-rating-table-not-judged
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'Never ask or tell the student to create the `RATING` table, and never say whether it exists in
+    their database: nothing in the repo shows it.'
+  origin:
+    source: intake
+    quote: Whether the student created the RATING table in their own database (nothing in the repo shows
+      it)
+    item: lecturer_decisions.not_to_mention.3
+  status: approved
+- id: hw08-rating-connection-string-not-judged
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: 'In a note about the Rating insert or the Middleware, never mention where the connection string
+    is kept: HW6 covers it.'
+  origin:
+    source: intake
+    quote: Where the connection string is kept (HW06 covers it)
+    item: lecturer_decisions.not_to_mention.4
+  status: approved
+- id: hw08-ioptions-not-taught
+  applies_to:
+  - fixer
+  - judge
+  - writer
+  kind: never_mention
+  text: '`IOptions` has still not been taught: never mention it or ask for it, in any note.'
+  origin:
+    source: intake
+    quote: IOptions
+    item: not_yet_taught.1
+  status: approved
+  forbidden_text:
+  - pattern: \bIOptions
+    new_only: true
+    message: added text must never mention IOptions (not taught yet)
+examples: []

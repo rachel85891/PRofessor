@@ -1,0 +1,481 @@
+# Approved by the developer on 2026-12-31 (written by hand: assignment approve could not run, the authoring session was in a failed state).
+id: hw08
+order: 8
+title: Rating middleware and an ADO.NET insert
+taught_techniques:
+- controllers
+- http endpoints
+- layer projects
+- dependency injection
+- Entity Framework
+- DbContext and DbSet
+- async/await
+- LINQ queries
+- DTOs
+- AutoMapper
+- ADO.NET
+- middleware
+lenient_notes:
+- The branch for the api URLs may be app.Map("/api", ...), app.MapWhen(...) or app.UseWhen(...); Contains,
+  StartsWith or StartsWithSegments of "api", in any letter case, are all fine
+- A check of the path inside the Middleware instead of a branch is accepted, with a minor comment that
+  the task asked for a branch
+- RecordDate may be DateTime.Now or DateTime.UtcNow
+- The insert may be awaited in the Middleware or returned; not awaiting it is only a minor comment
+- The data-access class may have any name (RatingDL, RatingRepository and so on), with an interface of
+  any name
+- 'Async ADO.NET (ExecuteNonQueryAsync) is not required: a Rating method that wraps a synchronous insert
+  is fine'
+- A DbContext mapping of Rating, the column types and lengths, and whether the RATING table exists in
+  the student's database are not judged
+- Where the connection string is kept is not judged
+- Names of identifiers are still not judged, except Rating
+requirements:
+- id: hw08-entity-namespace
+  kind: custom
+  title: The Rating entity is in the same namespace as the other entities
+  description: The namespace of Rating is exactly the Entities project's namespace (a subfolder is fine).
+  severity: minor
+  check: namespace_matches_project
+  params:
+    roles:
+      api:
+        sdk: Microsoft.NET.Sdk.Web
+        name: api|web
+      entities:
+        name: entit|enit|model|dto|domain
+      services:
+        name: servi|business|\bbl\b|logic
+      repositories:
+        name: repositor|\bdal\b|data|access
+    select:
+      names:
+      - ^Rating$
+    role: entities
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The Rating entity is in the same namespace as the other entities
+    item: requirements.clean_code.1
+  status: approved
+- id: hw08-sqlconnection-disposed
+  kind: custom
+  title: 'The SqlConnection is disposed: it is opened in a using or await using'
+  description: A using statement or declaration (also await using) creates the SqlConnection.
+  severity: minor
+  check: code_patterns
+  params:
+    patterns:
+    - \busing\b[^;{]*\b(?:new\s+SqlConnection|SqlConnection\s+\w+)
+    where: code
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  depends_on:
+  - hw08-dl-adonet
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'The SqlConnection is disposed: it is opened in a using or await using'
+    item: requirements.clean_code.2
+  status: approved
+- id: hw08-rating-entity
+  kind: custom
+  title: There is a Rating entity with RatingId, Host, Method, Path, Referer, UserAgent and RecordDate
+  description: A class or record named Rating declares all seven properties.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\b(?:class|record)\s+Rating\b(?=.*?\bRatingId\b)(?=.*?\bHost\b)(?=.*?\bMethod\b)(?=.*?\bPath\b)(?=.*?\bReferer\b)(?=.*?\bUserAgent\b)(?=.*?\bRecordDate\b)
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: There is a Rating entity with the properties RatingId, Host, Method, Path, Referer, UserAgent
+      and RecordDate
+    item: requirements.architecture.1
+  status: approved
+- id: hw08-ratingbl-interface
+  kind: custom
+  title: The Rating business-logic interface (IRatingBL, IRatingService or any IRating... name) has a method that takes a Rating
+  description: Any name that starts with IRating is accepted.
+  severity: major
+  allowed_alternatives:
+  - The Rating business-logic interface and class may have any name that starts with IRating or Rating (IRatingBL, IRatingService and so on)
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\binterface\s+IRating\w*[^{]*\{[^}]*\(\s*(?:[^()]*,\s*)?(?:\w+\.)*Rating\s+\w+\s*[,)]
+    where: code
+    must: present
+    roles:
+      services:
+        name: servi|business|\bbl\b|logic
+    in:
+    - services
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: There is a Rating business-logic class (IRatingBL and RatingBL) and a Rating data class with
+      an interface, each with a method that takes a Rating
+    item: requirements.architecture.2
+  status: approved
+- id: hw08-ratingbl-class
+  kind: custom
+  title: The Rating business-logic class (RatingBL, RatingService or any Rating... name) implements the interface and has a method that takes a Rating
+  description: Any class name that starts with Rating is accepted.
+  severity: major
+  allowed_alternatives:
+  - The Rating business-logic interface and class may have any name that starts with IRating or Rating (IRatingBL, IRatingService and so on)
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\bclass\s+Ratings?\w*(?=[^{;]*\bIRating\w*\b)(?=.*?\(\s*(?:[^()]*,\s*)?(?:\w+\.)*Rating\s+\w+\s*[,)])
+    where: code
+    must: present
+    roles:
+      services:
+        name: servi|business|\bbl\b|logic
+    in:
+    - services
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: There is a Rating business-logic class (IRatingBL and RatingBL) and a Rating data class with
+      an interface, each with a method that takes a Rating
+    item: requirements.architecture.2
+  status: approved
+- id: hw08-rating-dl-interface
+  kind: custom
+  title: The Rating data class has an interface with a method that takes a Rating
+  description: Any interface name is accepted.
+  severity: major
+  allowed_alternatives:
+  - The data-access class may be called RatingDL, RatingRepository or any other name, with an interface
+    of any name
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\binterface\s+I\w+[^{]*\{[^}]*\(\s*(?:[^()]*,\s*)?(?:\w+\.)*Rating\s+\w+\s*[,)]
+    where: code
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: There is a Rating business-logic class (IRatingBL and RatingBL) and a Rating data class with
+      an interface, each with a method that takes a Rating
+    item: requirements.architecture.2
+  status: approved
+- id: hw08-rating-dl-method
+  kind: custom
+  title: The Rating data class has a method that takes a Rating
+  description: Any class name is accepted.
+  severity: major
+  allowed_alternatives:
+  - The data-access class may be called RatingDL, RatingRepository or any other name, with an interface
+    of any name
+  check: code_patterns
+  params:
+    patterns:
+    - \b\w+(?:<[^<>]*>)?\s+\w+\s*\(\s*(?:[^()]*,\s*)?(?:\w+\.)*Rating\s+\w+\s*[,)]\s*(?:\{|=>)
+    where: code
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: There is a Rating business-logic class (IRatingBL and RatingBL) and a Rating data class with
+      an interface, each with a method that takes a Rating
+    item: requirements.architecture.2
+  status: approved
+- id: hw08-dl-adonet
+  kind: custom
+  title: The Rating data class inserts with ADO.NET (SqlConnection and SqlCommand)
+  severity: critical
+  allowed_alternatives:
+  - Async ADO.NET (ExecuteNonQueryAsync) is not required
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\bSqlConnection\b.*\bSqlCommand\b|\bSqlCommand\b.*\bSqlConnection\b
+    where: code
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The Rating data class inserts with ADO.NET (SqlConnection and SqlCommand) and does not use
+      the DbContext or SaveChanges
+    item: requirements.architecture.3
+  status: approved
+- id: hw08-dl-no-dbcontext
+  kind: custom
+  title: The Rating insert does not use the DbContext (no SaveChanges in a file that handles Rating)
+  description: The point of the task is a second access to the DbContext in the same request. A file that mentions Rating and calls SaveChanges or SaveChangesAsync is the EF insert.
+  severity: critical
+  allowed_alternatives:
+  - The data-access class may be called RatingDL, RatingRepository or any other name, with an interface of any name
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\A(?=.*\bRating\b)(?!.*\bclass\s+Rating\b).*?\b(?P<type>SaveChanges(?:Async)?)\b
+    where: code
+    must: absent
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The Rating data class inserts with ADO.NET (SqlConnection and SqlCommand) and does not use
+      the DbContext or SaveChanges
+    item: requirements.architecture.3
+  status: approved
+- id: hw08-invoke-takes-bl
+  kind: custom
+  title: The Middleware's Invoke method takes the Rating business-logic interface (IRatingBL, IRatingService or any IRating... name) as a parameter
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \bInvoke(?:Async)?\s*\([^)]*\bIRating\w*\s+\w+
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The Middleware's Invoke method takes IRatingBL as a parameter; the Middleware's constructor
+      does not take it
+    item: requirements.architecture.4
+  status: approved
+- id: hw08-ctor-not-takes-bl
+  kind: custom
+  title: The Middleware's constructor does not take the Rating business-logic interface
+  description: A Middleware is created once, so the scoped service goes into Invoke.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \bclass\s+\w*Middleware\w*\s*\([^)]*\bIRating\w*\b
+    - \b(?:public|internal|protected|private)\s+\w*Middleware\w*\s*\([^)]*\bIRating\w*\b
+    where: code
+    must: absent
+  depends_on:
+  - hw08-invoke-takes-bl
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The Middleware's Invoke method takes IRatingBL as a parameter; the Middleware's constructor
+      does not take it
+    item: requirements.architecture.4
+  status: approved
+- id: hw08-invoke-fills
+  kind: custom
+  title: Invoke fills Host, Method, Path, Referer, UserAgent and RecordDate from the HttpContext
+  description: RecordDate is set in the Middleware (DateTime.Now or DateTime.UtcNow). Headers are read through Headers, HeaderNames or GetTypedHeaders.
+  severity: major
+  allowed_alternatives:
+  - RecordDate may be DateTime.Now or DateTime.UtcNow
+  check: code_patterns
+  params:
+    patterns:
+    - (?is)\A(?=.*\bInvoke(?:Async)?\s*\()(?=.*\bHost\s*=\s*[^;]*Host)(?=.*\bMethod\s*=\s*[^;]*Method)(?=.*\bPath\s*=\s*[^;]*Path)(?=.*\bReferer\s*=\s*[^;]*Header)(?=.*\bUser_?Agent\s*=\s*[^;]*Header)(?=.*\bRecord_?Date\s*=\s*[^;]*DateTime\s*\.\s*(?:Now|UtcNow)).*
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: Invoke fills Host, Method, Path, Referer, UserAgent and RecordDate from the HttpContext (RecordDate
+      is set in the Middleware)
+    item: requirements.architecture.5
+  status: approved
+- id: hw08-api-branch
+  kind: custom
+  title: The Middleware runs only for api URLs, by a branch in Program (Map, MapWhen or UseWhen)
+  description: A check of the path inside the Middleware is accepted with a minor comment that the task
+    asked for a branch.
+  severity: minor
+  allowed_alternatives:
+  - The branch may be app.Map("/api", ...), app.MapWhen(...) or app.UseWhen(...); the condition may be
+    Contains, StartsWith or StartsWithSegments of "api", in any letter case
+  - A check of the path inside the Middleware itself (instead of a branch) is accepted, with a minor comment
+    that the task asked for a branch
+  check: code_patterns
+  params:
+    patterns:
+    - \.\s*(?:Map|MapWhen|UseWhen)\s*\(
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The api restriction is a branch in Program, not an if inside the Middleware
+    item: requirements.architecture.7
+  status: approved
+- id: hw08-routing-order
+  kind: custom
+  title: UseRouting is called before the Middleware and UseEndpoints after it
+  description: So the requests to the controllers are still carried out.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - (?s)\bUseRouting\s*\(\s*\).*?\bUse(?!Routing\b|Endpoints\b)\w*\s*(?:<[^<>]*>)?\s*\(.*?\bUseEndpoints\s*\(
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: 'The Middleware runs only for URLs that contain api: a branch (Map, MapWhen or UseWhen), with
+      UseRouting before the Middleware and UseEndpoints after it'
+    item: requirements.architecture.6
+  status: approved
+- id: hw08-calls-next
+  kind: custom
+  title: The Middleware calls the next step (await _next(httpContext))
+  description: So the request goes on to the controller.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - (?i)\b(?:await|return)\s+_?next\w*\s*(?:\.\s*Invoke\s*)?\(
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The Middleware calls the next step (await _next(httpContext)), so the request goes on to the
+      controller
+    item: requirements.general.1
+  status: approved
+- id: hw08-sql-parameters
+  kind: custom
+  title: The insert uses SQL parameters
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - \.\s*Parameters\b
+    where: code
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  depends_on:
+  - hw08-dl-adonet
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The insert uses SQL parameters, not text joined from the values
+    item: requirements.general.2
+  status: approved
+- id: hw08-sql-no-concat
+  kind: custom
+  title: The insert text is not joined from the values
+  description: No string joining, interpolation or quoted values in the INSERT text.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - (?is)\bINSERT\s+INTO\b[^"]*?\{\s*[\w.]+\s*\}
+    - (?i)\bVALUES\s*\(\s*'
+    - \bnew\s+SqlCommand\s*\(\s*(?:\$|[^,;)]*(?:"\s*\+|\+\s*"))
+    - \bCommandText\s*=\s*(?:\$|[^;]*(?:"\s*\+|\+\s*"))
+    - (?is)\bINSERT\s+INTO\b[^;]*?\bVALUES\s*\([^)]*$
+    where: both
+    must: absent
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The insert uses SQL parameters, not text joined from the values
+    item: requirements.general.2
+  status: approved
+- id: hw08-sql-names
+  kind: custom
+  title: The insert names the table RATING and the columns HOST, METHOD, PATH, REFERER, USER_AGENT and
+    Record_Date
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - (?is)\bINSERT\s+INTO\s+(?:\[?dbo\]?\.)?\[?RATING\]?\s*\((?=[^)]*\bHOST\b)(?=[^)]*\bMETHOD\b)(?=[^)]*\bPATH\b)(?=[^)]*\bREFERER\b)(?=[^)]*\bUSER_AGENT\b)(?=[^)]*\bRecord_Date\b)
+    where: strings
+    must: present
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  depends_on:
+  - hw08-dl-adonet
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The insert names the table RATING and the columns HOST, METHOD, PATH, REFERER, USER_AGENT and
+      Record_Date, and does not insert RATING_ID
+    item: requirements.general.3
+  status: approved
+- id: hw08-no-rating-id
+  kind: custom
+  title: The insert does not insert RATING_ID
+  description: RATING_ID is an identity column.
+  severity: major
+  check: code_patterns
+  params:
+    patterns:
+    - (?is)\bINSERT\s+INTO\s+[^(]*\([^)]*\bRATING_ID\b
+    where: strings
+    must: absent
+    roles:
+      repositories:
+        name: repositor|\bdal\b|data|access
+    in:
+    - repositories
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The insert names the table RATING and the columns HOST, METHOD, PATH, REFERER, USER_AGENT and
+      Record_Date, and does not insert RATING_ID
+    item: requirements.general.3
+  status: approved
+- id: hw08-save-awaited
+  kind: custom
+  title: The Middleware awaits the call that saves the rating
+  description: The insert may be awaited or returned.
+  severity: minor
+  allowed_alternatives:
+  - The insert may be awaited in the Middleware or returned; not awaiting it is only a minor comment
+  check: code_patterns
+  params:
+    patterns:
+    - (?i)\b(?:await|return)\s+\w*rating\w*\s*\.\s*\w+\s*\(
+    where: code
+    must: present
+  feedback: notes_only
+  origin:
+    source: intake
+    quote: The Middleware awaits the call that saves the rating
+    item: requirements.general.4
+  status: approved

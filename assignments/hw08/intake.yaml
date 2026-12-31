@@ -1,0 +1,61 @@
+# assignments/hw08/intake.yaml: the planner's draft of 2026-12-29 (planner\tasks\hw08-intake-draft.yaml), copied here when Racheli said to go ahead.
+# Sources: [L] the lecturer's task text (Task 08), [R] Racheli's decisions (2026-12-29), [S] survey of the clones (totals, rough probe), [P] planner suggestion.
+# No applies_when: [R] 2026-12-29 the assignment applies to every repo.
+# Severities are [P] except where marked [R]; Racheli approves each.
+# yaml-language-server: $schema=../../course/schemas/intake.schema.json
+
+id: hw08
+order: 8
+title: Rating middleware and an ADO.NET insert
+check_commit: latest              # [R] 2026-12-29, as hw05 to hw07
+
+taught: [controllers, http endpoints, layer projects, dependency injection, Entity Framework, DbContext and DbSet, async/await, LINQ queries, DTOs, AutoMapper, ADO.NET, middleware]   # [P] ADO.NET: the task says "as you added products and categories"; middleware: the sample ErrorHandlingMiddleware. Racheli to confirm both.
+not_yet_taught: [IOptions]        # [P] as hw06, hw07
+
+lecturer_decisions:
+  accepted_alternatives:
+    - "The branch for the api URLs may be app.Map(\"/api\", ...), app.MapWhen(...) or app.UseWhen(...); the condition may be Contains, StartsWith or StartsWithSegments of \"api\", in any letter case"   # [R] 2026-12-29 (D1)
+    - "A check of the path inside the Middleware itself (instead of a branch) is accepted, with a minor comment that the task asked for a branch"   # [R] 2026-12-29 (D2)
+    - "RecordDate may be DateTime.Now or DateTime.UtcNow"                                              # [R] 2026-12-29
+    - "The insert may be awaited in the Middleware or returned; not awaiting it is only a minor comment"   # [R] 2026-12-29
+    - "The Rating business-logic interface and class may have any name that starts with IRating or Rating (IRatingBL, IRatingService and so on); the task calls them IRatingBL and RatingBL, but 7 of the 12 repos that have one use IRatingService"   # [R] 2026-12-31
+    - "The data-access class may be called RatingDL, RatingRepository or any other name, with an interface of any name"   # [P] [S] the 11 repos use 5 different names
+  not_to_mention:
+    - "async ADO.NET (ExecuteNonQueryAsync): the task does not ask for it"                            # [R] 2026-12-29
+    - "The DbContext mapping of Rating (the Context file in the task folder), and the column types and lengths of the table"   # [R] 2026-12-29
+    - "Whether the student created the RATING table in their own database (nothing in the repo shows it)"   # [P]
+    - "Where the connection string is kept (HW06 covers it)"                                          # [R] 2026-12-29
+  required_statuses: []   # [R] no HTTP probe in this round; the runtime check (a RATING row appears after an /api call) is a later stage
+
+requirements:
+  return_values: []
+  clean_code:
+    # [L2][R] a namespace that differs from the other entities: a comment only.
+    - {text: "The Rating entity is in the same namespace as the other entities", severity: minor}
+    # [R] 2026-12-29: using or await using on the connection: minor.
+    - {text: "The SqlConnection is disposed: it is opened in a using or await using", severity: minor}
+  architecture:
+    # [L2] the Rating entity with its seven properties.
+    - {text: "There is a Rating entity with the properties RatingId, Host, Method, Path, Referer, UserAgent and RecordDate", severity: major}
+    # [L3] BL and DL with an interface each and one method that takes a Rating. [P] severity major.
+    - {text: "There is a Rating business-logic class with an interface (the task calls them IRatingBL and RatingBL; any name such as IRatingService is fine) and a Rating data class with an interface, each with a method that takes a Rating", severity: major}
+    # [L7][R] the point of the task: the Rating insert is not written with EF. [S] 5 of 11 repos with the Rating middleware still use EF (SaveChanges).
+    - {text: "The Rating data class inserts with ADO.NET (SqlConnection and SqlCommand) and does not use the DbContext or SaveChanges", severity: critical}
+    # [L4][R] the BL is injected into Invoke, not the constructor. [R] 2026-12-29: major.
+    - {text: "The Middleware's Invoke method takes the Rating business-logic interface (IRatingBL, or IRatingService or any IRating... name) as a parameter; the Middleware's constructor does not take it", severity: major}
+    # [L5] the six fields from the context. [P] severity major. [S] 10 of 11 fill all six.
+    - {text: "Invoke fills Host, Method, Path, Referer, UserAgent and RecordDate from the HttpContext (RecordDate is set in the Middleware)", severity: major}
+    # [L6][R] D1, D2 (2026-12-29): a branch with Map, MapWhen or UseWhen for the api URLs; UseRouting, the Middleware, UseEndpoints in that order inside it.
+    - {text: "The Middleware runs only for URLs that contain api: a branch (Map, MapWhen or UseWhen), with UseRouting before the Middleware and UseEndpoints after it", severity: major}
+    # [R] 2026-12-29 (D2): the in-Middleware check is accepted but commented.
+    - {text: "The api restriction is a branch in Program, not an if inside the Middleware", severity: minor}
+  general:
+    # [R] 2026-12-29: await _next is required.
+    - {text: "The Middleware calls the next step (await _next(httpContext)), so the request goes on to the controller", severity: major}
+    # [R] 2026-12-29: parameterized insert, major.
+    - {text: "The insert uses SQL parameters, not text joined from the values", severity: major}
+    # [L1] the insert fits the table: table RATING, its six columns, not RATING_ID (identity).
+    - {text: "The insert names the table RATING and the columns HOST, METHOD, PATH, REFERER, USER_AGENT and Record_Date, and does not insert RATING_ID", severity: major}
+    # [R] 2026-12-29: the insert awaited in the Middleware is a comment only. [S] probe: 3 hits not yet read, so fragile; notes_only.
+    - {text: "The Middleware awaits the call that saves the rating", severity: minor}
+# [R] 2026-12-29 (D4): "registered for all requests" is not an item now. After the first pilot Racheli decides whether it is needed.
