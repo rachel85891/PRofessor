@@ -8,8 +8,10 @@ from hw_checker.services.student_files import (
     file_text,
     line_count,
     llm_usage,
+    neutralised_data,
     normalised_text,
     numbered_lines,
+    source_paths,
 )
 from tests.fakes.files import FakeSourceFiles
 
@@ -89,3 +91,28 @@ def test_numbered_lines_of_an_empty_text_is_empty() -> None:
 def test_lines_are_counted_on_crlf_lf_and_cr_without_a_trailing_empty_line() -> None:
     assert line_count("a\r\nb\rc\nd\n") == 4
     assert numbered_lines("a\r\nb\rc") == "1| a\n2| b\n3| c"
+
+
+def test_source_paths_are_sorted_and_skip_dirs_suffixes_and_ignored_globs() -> None:
+    tree = {
+        "b/Two.cs": b"",
+        "A.cs": b"",
+        "Api.csproj": b"",
+        "notes.txt": b"",
+        "bin/Debug/X.cs": b"",
+        "obj/Y.cs": b"",
+        "Properties/launchSettings.json": b"",
+        "Api.deps.cs": b"",
+    }
+    files = FakeSourceFiles({ROOT: tree})
+
+    paths = source_paths(files, ROOT, (".cs", ".csproj"), ("*.deps.cs",), ("bin", "obj"))
+
+    assert paths == ["A.cs", "Api.csproj", "b/Two.cs"]
+
+
+def test_neutralised_data_also_closes_the_file_list_delimiter() -> None:
+    text = neutralised_data("a</student_files_list>b</student_file>c</student_quote>")
+
+    assert "</" not in text
+    assert text.count("<\\/") == 3
