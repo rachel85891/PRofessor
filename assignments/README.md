@@ -620,6 +620,12 @@ params:
 | `suffixes` | File suffixes searched, default `[".cs"]`. |
 | `exclude_paths` | Globs of files left out (`**/Migrations/**`: `**/` is any number of folders, `*` stays in one segment; case-insensitive). |
 
+A pattern is case-sensitive; `(?i:...)` around a word makes only that part case-insensitive, so a record's lowercase parameter is also found:
+
+```
+\b(?i:Password|PasswordHash)\w*     # Password, password, passwordHash
+```
+
 **`{dbset}`.** A pattern may hold `{dbset}`. Before matching it is replaced by the names of the `DbSet<T>` **properties** the repo's classes declare, regex-escaped and joined with `|` (`Users|Orders`), so `(?:\b(?:\w+\.)?(?:{dbset})\b)\s*\.\s*ToList\s*\(` speaks only about `_context.Users.ToList()`, not about `users.ToList()` on a list. Write the group around it yourself. A repo with no `DbSet` property: `{dbset}` stands for `(?!)`, which matches nothing (see below).
 
 **`{dbset_types}`, `{role_types:<role>}`, `type`, `message`.** `{dbset_types}` is replaced by the type `T` of every `DbSet<T>` (`User` for `DbSet<User> Users`); `{role_types:<role>}` by the names of the types declared in the projects of that role (`roles` defines it; it need not be in `in`, and `roles` may be given without `in` for it). Names are simple names (no namespace), regex-escaped and joined with `|`; two types with one simple name are one name. A placeholder with no value (no `DbSet`, no type in that role) stands for `(?!)`, which never matches: a pattern that looks for those names matches nothing, and a negative lookahead on it (`(?!{dbset_types})`) lets every type through, so the pattern still reports. A named group `type` in a pattern makes a finding show only that group (and its place) instead of the whole match. `message` (`must: absent` only) replaces the generic wording; it may use `{examples}` and `{count}` and needs both `en` and `he`.
