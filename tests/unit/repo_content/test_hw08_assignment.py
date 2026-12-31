@@ -8,7 +8,15 @@ import yaml
 
 from hw_checker.adapters.architecture_evidence import LocalArchitectureEvidenceReader
 from hw_checker.config.settings import REPO_ROOT
-from hw_checker.domain import CheckInput, Feedback, ItemStatus, Requirement, Severity
+from hw_checker.domain import (
+    CheckInput,
+    Feedback,
+    ItemStatus,
+    NotEvaluatedReason,
+    Requirement,
+    Severity,
+)
+from hw_checker.services.deterministic_checks import DeterministicCheckService
 from tests.unit.repo_content.test_hw05_assignment import ALL, COURSE, _round
 from tests.unit.repo_content.test_hw06_assignment import CHECKER, LIB, WEB, write
 from tests.unit.repo_content.test_hw07_assignment import HW07
@@ -127,6 +135,11 @@ def test_every_requirement_is_notes_only_with_its_severity_and_dependencies() ->
         "hw08-sql-parameters": ("hw08-dl-adonet",),
         "hw08-sql-names": ("hw08-dl-adonet",),
         "hw08-ctor-not-takes-bl": ("hw08-invoke-takes-bl",),
+        "hw08-invoke-fills": ("hw08-invoke-takes-bl",),
+        "hw08-calls-next": ("hw08-invoke-takes-bl",),
+        "hw08-save-awaited": ("hw08-invoke-takes-bl",),
+        "hw08-api-branch": ("hw08-invoke-takes-bl",),
+        "hw08-routing-order": ("hw08-api-branch",),
     }
 
 
@@ -186,9 +199,58 @@ def test_the_rating_entity_with_its_seven_properties_passes(tmp_path: Path) -> N
     assert clean("hw08-rating-entity", tmp_path, files)
 
 
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("rating_id", "host", "method", "path", "referer", "user_agent", "record_date"),
+        ("RatingID", "Host", "Method", "Path", "Referer", "User_Agent", "RecordDate"),
+    ],
+)
+def test_the_rating_entity_with_another_spelling_passes(
+    tmp_path: Path, names: tuple[str, ...]
+) -> None:
+    files = {"Shop.Entities/Rating.cs": entity(*names)}
+    assert clean("hw08-rating-entity", tmp_path, files)
+
+
 def test_the_rating_entity_with_a_missing_property_fails(tmp_path: Path) -> None:
     files = {"Shop.Entities/Rating.cs": entity(*(p for p in PROPERTIES if p != "Referer"))}
     assert not clean("hw08-rating-entity", tmp_path, files)
+
+
+def _evaluated(root: Path, files: dict[str, str]) -> tuple[set[str], set[str]]:
+    """The ids that failed and the ids not checked (dependency failed) in a made-up repo."""
+    write(root, {**PROJECTS, **files})
+    service = DeterministicCheckService(CHECKER, architecture=LocalArchitectureEvidenceReader())
+    result = service.evaluate(HW08, root, None)
+    held_back = {
+        n.requirement_id
+        for n in result.not_evaluated
+        if n.reason is NotEvaluatedReason.DEPENDENCY_FAILED
+    }
+    return {f.requirement_id for f in result.findings}, held_back
+
+
+def test_the_middleware_items_are_not_checked_after_the_dependency_failed(tmp_path: Path) -> None:
+    failed, held_back = _evaluated(tmp_path / "none", {PROGRAM: "app.MapControllers();"})
+    assert "hw08-invoke-takes-bl" in failed
+    assert {
+        "hw08-invoke-fills",
+        "hw08-calls-next",
+        "hw08-save-awaited",
+        "hw08-api-branch",
+        "hw08-routing-order",
+    } <= held_back
+    assert not held_back & failed
+
+    code = invoke("HttpContext httpContext, IRatingBL ratingBL")
+    failed, held_back = _evaluated(
+        tmp_path / "no-branch",
+        {MIDDLEWARE: code, PROGRAM: "app.UseMiddleware<RatingMiddleware>();"},
+    )
+    assert "hw08-invoke-takes-bl" not in failed
+    assert "hw08-api-branch" in failed and "hw08-routing-order" in held_back
+    assert "hw08-api-branch" not in held_back and "hw08-routing-order" not in failed
 
 
 def test_the_rating_namespace_is_its_projects_one_or_not(tmp_path: Path) -> None:

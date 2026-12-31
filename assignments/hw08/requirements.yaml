@@ -90,7 +90,7 @@ requirements:
   check: code_patterns
   params:
     patterns:
-    - (?s)\b(?:class|record)\s+Rating\b(?=.*?\bRatingId\b)(?=.*?\bHost\b)(?=.*?\bMethod\b)(?=.*?\bPath\b)(?=.*?\bReferer\b)(?=.*?\bUserAgent\b)(?=.*?\bRecordDate\b)
+    - (?is)\b(?:class|record)\s+Rating\b(?=.*?\bRating_?Id\b)(?=.*?\bHost\b)(?=.*?\bMethod\b)(?=.*?\bPath\b)(?=.*?\bReferer\b)(?=.*?\bUser_?Agent\b)(?=.*?\bRecord_?Date\b)
     where: code
     must: present
   feedback: notes_only
@@ -297,6 +297,8 @@ requirements:
     - (?is)\A(?=.*\bInvoke(?:Async)?\s*\()(?=.*\bHost\s*=\s*[^;]*Host)(?=.*\bMethod\s*=\s*[^;]*Method)(?=.*\bPath\s*=\s*[^;]*Path)(?=.*\bReferer\s*=\s*[^;]*Header)(?=.*\bUser_?Agent\s*=\s*[^;]*Header)(?=.*\bRecord_?Date\s*=\s*[^;]*DateTime\s*\.\s*(?:Now|UtcNow)).*
     where: code
     must: present
+  depends_on:
+  - hw08-invoke-takes-bl
   feedback: notes_only
   origin:
     source: intake
@@ -321,6 +323,8 @@ requirements:
     - \.\s*(?:Map|MapWhen|UseWhen)\s*\(
     where: code
     must: present
+  depends_on:
+  - hw08-invoke-takes-bl
   feedback: notes_only
   origin:
     source: intake
@@ -338,6 +342,8 @@ requirements:
     - (?s)\bUseRouting\s*\(\s*\).*?\bUse(?!Routing\b|Endpoints\b)\w*\s*(?:<[^<>]*>)?\s*\(.*?\bUseEndpoints\s*\(
     where: code
     must: present
+  depends_on:
+  - hw08-api-branch
   feedback: notes_only
   origin:
     source: intake
@@ -356,6 +362,8 @@ requirements:
     - (?i)\b(?:await|return)\s+_?next\w*\s*(?:\.\s*Invoke\s*)?\(
     where: code
     must: present
+  depends_on:
+  - hw08-invoke-takes-bl
   feedback: notes_only
   origin:
     source: intake
@@ -473,6 +481,8 @@ requirements:
     - (?i)\b(?:await|return)\s+\w*rating\w*\s*\.\s*\w+\s*\(
     where: code
     must: present
+  depends_on:
+  - hw08-invoke-takes-bl
   feedback: notes_only
   origin:
     source: intake
