@@ -60,6 +60,7 @@ from hw_checker.graph import AUTHORING_RUN, AuthoringInput, RoundGraph, RoundInp
 from hw_checker.ports import LLMClient
 from hw_checker.reporting.wording import describe_checked_commit, describe_roster_counts
 from hw_checker.services.assignments import AssignmentCatalogService
+from hw_checker.services.llm_totals import LlmTotalsService, RoleTotals
 from hw_checker.services.report_edits import ReportEditView
 from hw_checker.services.reports import ReportService
 
@@ -286,6 +287,7 @@ def run_round(settings: Settings, args: argparse.Namespace, out: TextIO) -> int:
             remove_round_leftovers(settings)
     summary: RunSummary = output["summary"]
     print_summary(summary, output["roster_warnings"], output.get("round_errors", []), out)
+    print_llm_totals(LlmTotalsService().by_role(run_id, output.get("llm_usage", [])), out)
     print_gate(run_id, output.get(INTERRUPT_KEY, ()), out)
     return EXIT_OK if summary.status is RunStatus.COMPLETED else EXIT_FAILED
 
@@ -649,6 +651,18 @@ def print_summary(
     print(f"Run id: {summary.run_id}", file=out)
     if summary.round_report is not None:
         print(f"Round report: {summary.round_report}", file=out)
+
+
+def print_llm_totals(totals: Sequence[RoleTotals], out: TextIO) -> None:
+    """Print one line with the round's LLM calls and tokens per role; nothing without calls."""
+    if not totals:
+        return
+    parts = (
+        f"{total.role} {total.calls} {'call' if total.calls == 1 else 'calls'}, "
+        f"{total.input_tokens} input and {total.output_tokens} output tokens"
+        for total in totals
+    )
+    print(f"LLM use: {'; '.join(parts)}", file=out)
 
 
 def print_roster_warnings(roster_warnings: Sequence[RosterWarning], out: TextIO) -> None:

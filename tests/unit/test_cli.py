@@ -15,6 +15,7 @@ from hw_checker.config.settings import LLM_ROLES, LlmSettings, Settings
 from hw_checker.domain import (
     CheckedCommit,
     CommitChoice,
+    LlmUsage,
     PendingReview,
     RepoRunStatus,
     RepoSummary,
@@ -34,6 +35,7 @@ from hw_checker.domain.errors import (
     RunnerBusyError,
 )
 from hw_checker.graph import RoundGraph, build_round_graph
+from hw_checker.services.llm_totals import RoleTotals
 from tests.fakes.code_host import FakeCodeHost
 from tests.fakes.execution import FakeCodeRunner
 from tests.fakes.llm import FakeLLMClient
@@ -609,3 +611,52 @@ def test_describe_provider_of_a_single_provider_is_unchanged() -> None:
         provider="copilot", role_providers={role: "openrouter" for role in LLM_ROLES}
     )
     assert cli.describe_provider(only_openrouter).startswith("openrouter (")
+
+
+def test_print_llm_totals_is_one_line_per_round_with_a_part_per_role() -> None:
+    out = io.StringIO()
+
+    cli.print_llm_totals(
+        (
+            RoleTotals(role="judge", calls=1, input_tokens=300, output_tokens=30),
+            RoleTotals(role="reviewer", calls=36, input_tokens=1_500_000, output_tokens=40_000),
+        ),
+        out,
+    )
+
+    assert out.getvalue().splitlines() == [
+        "LLM use: judge 1 call, 300 input and 30 output tokens; "
+        "reviewer 36 calls, 1500000 input and 40000 output tokens"
+    ]
+
+
+def test_print_llm_totals_prints_nothing_without_calls() -> None:
+    out = io.StringIO()
+
+    cli.print_llm_totals((), out)
+
+    assert out.getvalue() == ""
+
+
+def test_the_round_prints_the_llm_totals_of_the_calls_it_paid_for(
+    fake_round: Harness, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class StubGraph:
+        def invoke(self, round_input: dict[str, Any], config: Any) -> dict[str, Any]:
+            run_id = round_input["run_id"]
+            return {
+                "summary": RunSummary(
+                    run_id=run_id, assignment_id="hw01", status=RunStatus.COMPLETED
+                ),
+                "roster_warnings": [],
+                "llm_usage": [
+                    LlmUsage(run_id=run_id, call_id="a", role="reviewer", input_tokens=7),
+                    LlmUsage(run_id="older", call_id="b", role="reviewer", input_tokens=5),
+                ],
+            }
+
+    monkeypatch.setattr(cli, "build_round_graph_from_settings", lambda *args: StubGraph())
+
+    cli.main(["round", "--assignment", "hw01", "--roster", "r.xlsx"])
+
+    assert "LLM use: reviewer 1 call, 7 input and 0 output tokens" in capsys.readouterr().out

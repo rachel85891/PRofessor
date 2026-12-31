@@ -14,7 +14,7 @@ from hw_checker.domain.base import DomainModel, Identifier, NonBlankStr
 from hw_checker.domain.database_report import DatabaseCounts
 from hw_checker.domain.execution import MAX_PATH_TEXT_CHARS, DatabaseUse, ExecutionResult
 from hw_checker.domain.findings import Finding, JudgedFinding
-from hw_checker.domain.fixes import FixOutcome, LlmUsage
+from hw_checker.domain.fixes import FixOutcome, LlmUsage, calls_paid_by
 from hw_checker.domain.publishing import PublishRecord, UnknownCondition
 from hw_checker.domain.roster import RepoTarget
 from hw_checker.domain.roster_status import RosterCounts, RosterEntry, RosterStatus
@@ -417,12 +417,12 @@ class RunSummary(DomainModel):
         Only calls paid by this run count, each once (a call replayed from the cache keeps
         the run that paid for it).
         """
-        paid = {usage.call_id: usage for usage in usages if usage.run_id == self.run_id}
+        paid = calls_paid_by(self.run_id, usages)
         return self.model_copy(
             update={
                 "llm_calls": len(paid),
-                "llm_input_tokens": sum(usage.input_tokens for usage in paid.values()),
-                "llm_output_tokens": sum(usage.output_tokens for usage in paid.values()),
+                "llm_input_tokens": sum(usage.input_tokens for usage in paid),
+                "llm_output_tokens": sum(usage.output_tokens for usage in paid),
                 "proposals": sum(1 for outcome in outcomes if outcome.proposal_id),
             }
         )

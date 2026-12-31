@@ -131,6 +131,7 @@ from hw_checker.domain.fixes import (
     ReviewViolation,
     SelfReview,
     VerifyResult,
+    calls_paid_by,
 )
 from hw_checker.domain.judge_reply import JudgeOutcome, JudgeReply, JudgeVerdictItem
 from hw_checker.domain.proposal import (
@@ -373,6 +374,7 @@ __all__ = [
     "WebProjectChoice",
     "WebProjectChoiceReason",
     "assignments_in_effect",
+    "calls_paid_by",
     "compute_effective_findings",
     "new_run_id",
     "parse_github_url",
