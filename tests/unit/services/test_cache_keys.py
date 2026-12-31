@@ -103,7 +103,7 @@ def test_a_changed_candidate_is_a_different_judge_key() -> None:
 
 
 def test_a_changed_judge_context_is_a_different_key() -> None:
-    assert _judge_key(context_lines=0) != _judge_key()
+    assert _judge_key(context_lines=0, max_file_chars=0) != _judge_key(max_file_chars=0)
 
 
 def test_a_prompt_that_cannot_be_built_raises_what_the_prompt_raises() -> None:
