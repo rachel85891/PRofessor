@@ -86,7 +86,16 @@ def reply(*items: JudgeVerdictItem) -> JudgeReply:
 
 def config(**overrides: object) -> JudgeConfig:
     """The judge's config for tests."""
-    values: dict[str, object] = {"max_prompt_chars": 80_000, "context_lines": 8}
+    values: dict[str, object] = {
+        "max_prompt_chars": 80_000,
+        "context_lines": 8,
+        "max_file_chars": 12_000,
+        "max_context_chars": 20_000,
+        "max_listed_files": 200,
+        "source_suffixes": (".cs", ".csproj"),
+        "ignored_globs": ("launchSettings.json", "*.deps.json"),
+        "skip_dirs": ("bin", "obj"),
+    }
     return JudgeConfig(**(values | overrides))  # type: ignore[arg-type]
 
 

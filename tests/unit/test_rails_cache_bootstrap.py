@@ -143,6 +143,18 @@ def test_a_changed_service_setting_changes_the_salt_of_its_own_role() -> None:
     assert judge_changed[1] != base[1] and judge_changed[0] == base[0]
 
 
+@pytest.mark.parametrize(
+    "field", ["judge_max_file_chars", "judge_max_context_chars", "judge_max_listed_files"]
+)
+def test_each_judge_view_setting_changes_only_the_judge_salt(field: str) -> None:
+    base = _salts(Settings())
+    value = getattr(JudgeRailsSettings(), field) + 1
+
+    changed = _salts(Settings(judge_rails=JudgeRailsSettings(**{field: value})))
+
+    assert changed[1] != base[1] and changed[0] == base[0]
+
+
 def test_the_salts_are_stable_across_processes() -> None:
     code = (
         "from hw_checker import bootstrap\n"

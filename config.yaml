@@ -313,8 +313,18 @@ judge_rails:
   reply_attempts: 2
   # The reviewer's candidates kept per repo: the highest severity, then confidence.
   max_findings_per_repo: 20
-  # Lines of code the judge sees above and below each candidate's evidence.
+  # Lines of code the judge sees above and below each candidate's evidence, when the whole
+  # file is not shown.
   judge_context_lines: 8
+  # The judge sees the whole file of a candidate's evidence when it has at most this many
+  # characters; a longer file shows the lines around the evidence.
+  judge_max_file_chars: 12000
+  # The budget, in characters, for the whole files in one judge prompt; a file that would
+  # exceed it shows the lines around the evidence.
+  judge_max_context_chars: 20000
+  # The judge also sees the repo's source file names (selected as the reviewer selects its
+  # files); at most this many are listed, the rest are counted.
+  judge_max_listed_files: 200
   # Reuse the reviewer's and the judge's replies for a prompt they already answered, so a
   # round on unchanged commits asks nothing. The replies (with quotes from students' code)
   # are kept in workspace/judge_rails_cache.sqlite, which is never committed and can be

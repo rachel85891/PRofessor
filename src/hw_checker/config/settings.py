@@ -484,7 +484,16 @@ class JudgeRailsSettings(BaseModel):
     max_findings_per_repo: int = Field(default=20, ge=1)
     """The reviewer's candidates kept per repo: the highest severity, then confidence."""
     judge_context_lines: int = Field(default=8, ge=0, le=50)
-    """Lines of code the judge sees above and below each candidate's evidence."""
+    """Lines of code the judge sees above and below each candidate's evidence when the whole
+    file is not shown."""
+    judge_max_file_chars: int = Field(default=12_000, ge=1_000)
+    """The judge sees the whole file of a candidate's evidence when it has at most this many
+    characters; a longer file shows the window."""
+    judge_max_context_chars: int = Field(default=20_000, ge=1_000)
+    """The budget for the whole files in one judge prompt; a file that would exceed it shows
+    the window."""
+    judge_max_listed_files: int = Field(default=200, ge=1)
+    """The repo's source file names listed to the judge; more are counted ("and N more")."""
     cache_enabled: bool = True
     """Reuses the reviewer's and the judge's replies for a prompt it already answered; off:
     every round asks again."""

@@ -25,6 +25,8 @@ def test_the_defaults() -> None:
     assert rails.source_suffixes == (".cs", ".csproj")
     assert (rails.reply_attempts, rails.max_findings_per_repo) == (2, 20)
     assert rails.judge_context_lines == 8
+    assert rails.judge_max_file_chars == rails.max_file_chars == 12_000
+    assert (rails.judge_max_context_chars, rails.judge_max_listed_files) == (20_000, 200)
     assert rails.skip_dirs == Settings().fixer.skip_dirs
     assert rails.ignored_globs == Settings().fixer.ignored_globs
 
@@ -53,6 +55,9 @@ def test_an_unknown_key_is_refused(tmp_path: Path) -> None:
         "max_findings_per_repo: 0",
         "judge_context_lines: -1",
         "judge_context_lines: 51",
+        "judge_max_file_chars: 999",
+        "judge_max_context_chars: 999",
+        "judge_max_listed_files: 0",
     ],
 )
 def test_limits_are_bounded(tmp_path: Path, line: str) -> None:
@@ -65,6 +70,28 @@ def test_the_judge_context_lines_accept_their_bounds(tmp_path: Path, lines: int)
     settings = _load(tmp_path, f"judge_rails:\n  judge_context_lines: {lines}\n")
 
     assert settings.judge_rails.judge_context_lines == lines
+
+
+def test_the_new_judge_limits_accept_their_bounds(tmp_path: Path) -> None:
+    text = (
+        "judge_rails:\n  judge_max_file_chars: 1000\n"
+        "  judge_max_context_chars: 1000\n  judge_max_listed_files: 1\n"
+    )
+
+    rails = _load(tmp_path, text).judge_rails
+
+    assert (rails.judge_max_file_chars, rails.judge_max_context_chars) == (1000, 1000)
+    assert rails.judge_max_listed_files == 1
+
+
+def test_an_env_value_overrides_the_judge_view_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HW_CHECKER_JUDGE_RAILS__JUDGE_MAX_FILE_CHARS", "5000")
+
+    settings = _load(tmp_path, "judge_rails:\n  judge_max_file_chars: 3000\n")
+
+    assert settings.judge_rails.judge_max_file_chars == 5000
 
 
 REAL_CONFIG_FIXER_CACHE_SALT = (

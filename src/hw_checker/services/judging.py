@@ -63,7 +63,17 @@ class JudgeConfig:
 
     max_prompt_chars: int
     context_lines: int
-    """Lines of code shown above and below each candidate's evidence."""
+    """Lines of code shown above and below each candidate's evidence when the whole file is
+    not shown."""
+    max_file_chars: int
+    """A file with at most this many characters is shown whole."""
+    max_context_chars: int
+    """The budget for the whole files in one prompt."""
+    max_listed_files: int
+    """The repo's source file names listed in the prompt."""
+    source_suffixes: tuple[str, ...]
+    ignored_globs: tuple[str, ...]
+    skip_dirs: tuple[str, ...]
     reply_attempts: int = 1
     """Runs of the judge step when its reply cannot be parsed (the graph's RetryPolicy)."""
     cache_salt: str = ""

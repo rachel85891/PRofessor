@@ -17,7 +17,7 @@ from hw_checker.domain import (
     Verdict,
 )
 from hw_checker.prompts import TEMPLATES_DIR
-from hw_checker.services.judging import JudgeConfig, JudgeService
+from hw_checker.services.judging import JudgeService
 from hw_checker.services.reviewing import ReviewService
 from hw_checker.services.validation import ValidationService
 from tests.fakes.candidate_validation import FakeCandidateValidator
@@ -25,6 +25,7 @@ from tests.fakes.llm import FakeLLMClient
 from tests.unit.domain import builders
 from tests.unit.graph.harness import CATALOG
 from tests.unit.services.fixer_data import COURSE
+from tests.unit.services.judge_data import config as judge_test_config
 from tests.unit.services.judge_data import item
 from tests.unit.services.judge_data import reply as judge_reply
 from tests.unit.services.reviewer_data import candidate, config
@@ -148,9 +149,7 @@ def rails(
     """
     templates = JinjaTextTemplates(TEMPLATES_DIR)
     judging_llm = judge or FakeLLMClient({"judge": [judge_reply()]})
-    judge_config = JudgeConfig(
-        **({"max_prompt_chars": 80_000, "context_lines": 8} | (judge_limits or {}))
-    )
+    judge_config = judge_test_config(**(judge_limits or {}))
     return {
         "reviewing": ReviewService(
             reviewer, LocalSourceFiles(), templates, config(**limits), COURSE
