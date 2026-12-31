@@ -416,6 +416,59 @@ def test_a_password_in_a_plain_dto_is_found(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "text",
     [
+        "public record UserDTOResponseLogin(int userId, string email, string password);",
+        "public record UserResponseDto(int id, string passwordHash);",
+        "public record UserResponseDto(int id, string hash, string salt);",
+    ],
+)
+def test_a_lowercase_secret_parameter_in_a_response_dto_is_found(tmp_path: Path, text: str) -> None:
+    assert not passes("hw07-response-dto-no-secrets", tmp_path, entities(text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "public record UserDTOLogin(string email, string password);",
+        "public record UserDTOResponseLogin(int userId, string email);",
+    ],
+)
+def test_neither_secret_requirement_fires_on_a_login_request_or_clean_response(
+    tmp_path: Path, text: str
+) -> None:
+    assert passes("hw07-response-dto-no-secrets", tmp_path, entities(text))
+    assert passes("hw07-secret-dto-is-request", tmp_path, entities(text))
+
+
+def test_a_lowercase_password_in_a_plain_dto_is_found(tmp_path: Path) -> None:
+    text = "public record UserDto(int id, string password);"
+    assert not passes("hw07-secret-dto-is-request", tmp_path, entities(text))
+
+
+def test_a_lowercase_password_in_a_request_dto_is_not_found(tmp_path: Path) -> None:
+    text = "public record UserDtoRequest(string password);"
+    assert passes("hw07-secret-dto-is-request", tmp_path, entities(text))
+
+
+def test_hash_and_salt_match_in_any_case_but_only_as_a_whole_word_in_a_plain_dto(
+    tmp_path: Path,
+) -> None:
+    """Decision: Hash and Salt are case-insensitive too; `hashtag` is a word start in the
+    response pattern (accepted: no realistic response field) but not in the plain-DTO one."""
+    hashtag = "public record UserDto(int id, string hashtag);"
+    assert passes("hw07-secret-dto-is-request", tmp_path, entities(hashtag))
+    assert not passes(
+        "hw07-secret-dto-is-request", tmp_path, entities("public record UserDto(string salt);")
+    )
+    assert not passes(
+        "hw07-response-dto-no-secrets",
+        tmp_path,
+        entities("public record UserResponseDto(string hashtag);"),
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         "public record LoginDto(string Password);",
         "public record UserRequestDto(string Password);",
         "public record SignUpDto(string Password);",

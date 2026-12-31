@@ -87,7 +87,7 @@ requirements:
   check: code_patterns
   params:
     patterns:
-    - (?s)(?:record|class)\s+\w*(?:Respon|Output)\w*\s*[\(\{][^;]*?\b(?:Password|PasswordHash|Hash|Salt)\w*
+    - (?s)(?:record|class)\s+\w*(?:Respon|Output)\w*\s*[\(\{][^;]*?\b(?i:Password|PasswordHash|Hash|Salt)\w*
     where: code
     must: absent
   feedback: notes_only
@@ -110,7 +110,7 @@ requirements:
   check: code_patterns
   params:
     patterns:
-    - (?s)\b(?:record|class)\s+(?!\w*(?:Req|Login|LogIn|SignIn|SignUp|Register|Auth|Credential|Create|Add|Post)\w*\b)\w+\s*[\(\{][^;{}]*?\b(?:Password|PasswordHash|Hash|Salt)\b
+    - (?s)\b(?:record|class)\s+(?!\w*(?:Req|Login|LogIn|SignIn|SignUp|Register|Auth|Credential|Create|Add|Post)\w*\b)\w+\s*[\(\{][^;{}]*?\b(?i:Password|PasswordHash|Hash|Salt)\b
     where: code
     must: absent
     roles:
