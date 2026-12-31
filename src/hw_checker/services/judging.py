@@ -37,6 +37,7 @@ from hw_checker.services.student_files import (
     neutralised_data,
     normalised_text,
     numbered_lines,
+    source_paths,
 )
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,17 @@ class JudgeConfig:
 
     max_prompt_chars: int
     context_lines: int
-    """Lines of code shown above and below each candidate's evidence."""
+    """Lines of code shown above and below each candidate's evidence when the whole file is
+    not shown."""
+    max_file_chars: int
+    """A file with at most this many characters is shown whole."""
+    max_context_chars: int
+    """The budget for the whole files in one prompt."""
+    max_listed_files: int
+    """The repo's source file names listed in the prompt."""
+    source_suffixes: tuple[str, ...]
+    ignored_globs: tuple[str, ...]
+    skip_dirs: tuple[str, ...]
     reply_attempts: int = 1
     """Runs of the judge step when its reply cannot be parsed (the graph's RetryPolicy)."""
     cache_salt: str = ""
@@ -148,39 +159,40 @@ class JudgeService:
         candidates: Sequence[Finding],
     ) -> str:
         """The judge's prompt: each candidate labelled `c1`, `c2`, ... with its requirement
-        and the numbered code around its evidence.
+        and quote, then each file the candidates are in once (whole when it fits, else the
+        numbered windows around the evidence), then the repo's source file names.
 
         Raises:
-            FixError: the prompt is longer than the role's prompt limit.
+            FixError: the prompt is longer than the role's prompt limit even with windows only.
         """
         applying = applying_assignments(assignments, results)
-        texts: dict[str, str | None] = {}
-        shown = [
-            self._shown(label, candidate, applying, working_copy, texts)
-            for label, candidate in _labelled(candidates).items()
-        ]
-        prompt = self._templates.render(
-            JUDGE_TEMPLATE, {"course": self._course.profile, "candidates": shown}
-        )
-        if len(prompt) > self._config.max_prompt_chars:
-            raise FixError(
-                f"The judge's prompt is longer than {self._config.max_prompt_chars} characters."
+        labelled = _labelled(candidates)
+        cards = {
+            label: self._card(label, candidate, applying) for label, candidate in labelled.items()
+        }
+        sources = self._sources(labelled, working_copy)
+        listing = self._listing(working_copy)
+        whole = self._whole_files(sources)
+        while True:
+            prompt = self._templates.render(
+                JUDGE_TEMPLATE, _slots(self._course.profile, cards, sources, whole, listing)
             )
-        return prompt
+            if len(prompt) <= self._config.max_prompt_chars:
+                return prompt
+            if not whole:
+                raise FixError(
+                    f"The judge's prompt is longer than {self._config.max_prompt_chars} characters."
+                )
+            whole = whole[:-1]
 
-    def _shown(
-        self,
-        label: str,
-        finding: Finding,
-        assignments: Sequence[Assignment],
-        root: Path,
-        texts: dict[str, str | None],
+    def _card(
+        self, label: str, finding: Finding, assignments: Sequence[Assignment]
     ) -> dict[str, object]:
-        """One candidate as the prompt shows it."""
+        """One candidate as the prompt shows it, without its code."""
         assignment = next((a for a in assignments if a.id == finding.assignment_id), None)
         requirement = _requirement(assignment, finding)
         evidence = finding.evidence
-        shown: dict[str, object] = {
+        return {
             "label": label,
             "requirement": _requirement_slots(finding, requirement),
             "assignment_lenient_notes": list(assignment.lenient_notes) if assignment else [],
@@ -193,30 +205,64 @@ class JudgeService:
                 "lines": _lines(evidence.line_start, evidence.line_end) if evidence else "",
                 "quote": neutralised_data(evidence.quote) if evidence else "",
             },
-            "excerpt": "",
-            "first": 0,
-            "last": 0,
         }
-        if evidence is None:
-            return shown
-        text = self._text(root, evidence.file_path, texts)
-        if text is None:
-            return shown
-        first = max(evidence.line_start - self._config.context_lines, 1)
-        last = min(evidence.line_end + self._config.context_lines, line_count(text))
-        shown.update(
-            excerpt=neutralised_data(numbered_lines(text, first, last)), first=first, last=last
-        )
-        return shown
 
-    def _text(self, root: Path, path: str, texts: dict[str, str | None]) -> str | None:
-        """The whole normalised text of the file, read once; None when it cannot be read."""
-        if path not in texts:
-            try:
-                texts[path] = normalised_text(self._files, root, path)
-            except FixError:
-                texts[path] = None
-        return texts[path]
+    def _sources(self, labelled: dict[str, Finding], root: Path) -> list["_Source"]:
+        """The readable files the candidates' evidence is in, in order of first appearance,
+        each read once, with the window around each candidate's evidence."""
+        sources: dict[str, _Source] = {}
+        for label, candidate in labelled.items():
+            evidence = candidate.evidence
+            if evidence is None:
+                continue
+            if evidence.file_path not in sources:
+                text = self._text(root, evidence.file_path)
+                if text is None:
+                    continue
+                sources[evidence.file_path] = _Source(evidence.file_path, text, {})
+            source = sources[evidence.file_path]
+            source.windows[label] = _window(
+                evidence.line_start, evidence.line_end, source.lines, self._config.context_lines
+            )
+        return list(sources.values())
+
+    def _whole_files(self, sources: Sequence["_Source"]) -> list[str]:
+        """The paths shown whole, in order: each file within the file limit, while the
+        whole files together stay within the context budget."""
+        config = self._config
+        whole: list[str] = []
+        used = 0
+        for source in sources:
+            size = len(source.text)
+            fits = source.lines and size <= config.max_file_chars
+            if fits and used + size <= config.max_context_chars:
+                whole.append(source.path)
+                used += size
+        return whole
+
+    def _listing(self, root: Path) -> dict[str, object]:
+        """The repo's source file names as the prompt shows them: the first
+        `max_listed_files`, the count of the rest, and whether the repo could be listed."""
+        config = self._config
+        try:
+            paths = source_paths(
+                self._files, root, config.source_suffixes, config.ignored_globs, config.skip_dirs
+            )
+        except FixError:
+            return {"available": False, "paths": [], "more": 0}
+        listed = paths[: config.max_listed_files]
+        return {
+            "available": True,
+            "paths": [neutralised_data(_one_line(path)) for path in listed],
+            "more": len(paths) - len(listed),
+        }
+
+    def _text(self, root: Path, path: str) -> str | None:
+        """The whole normalised text of the file; None when it cannot be read."""
+        try:
+            return normalised_text(self._files, root, path)
+        except FixError:
+            return None
 
     def _taught(self, assignment: Assignment | None) -> str:
         """What has been taught so far, as the course words it; empty when the course or
@@ -225,6 +271,80 @@ class JudgeService:
         if assignment is None or not assignment.taught_techniques:
             return ""
         return phrase.replace(TECHNIQUES, ", ".join(assignment.taught_techniques)).strip()
+
+
+@dataclass
+class _Source:
+    """A file some candidates' evidence is in: its text and, by candidate label, the window
+    of lines around that candidate's evidence (None when the evidence is outside the file)."""
+
+    path: str
+    text: str
+    windows: dict[str, tuple[int, int] | None]
+
+    @property
+    def lines(self) -> int:
+        return line_count(self.text)
+
+
+def _window(start: int, end: int, lines: int, context: int) -> tuple[int, int] | None:
+    first = max(start - context, 1)
+    last = min(end + context, lines)
+    return (first, last) if first <= last else None
+
+
+def _merged(windows: Sequence[tuple[int, int] | None]) -> list[tuple[int, int]]:
+    """The windows in line order; those that overlap or touch become one."""
+    merged: list[tuple[int, int]] = []
+    for first, last in sorted(w for w in windows if w is not None):
+        if merged and first <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], last))
+        else:
+            merged.append((first, last))
+    return merged
+
+
+def _slots(
+    profile: object,
+    cards: dict[str, dict[str, object]],
+    sources: Sequence[_Source],
+    whole: Sequence[str],
+    listing: dict[str, object],
+) -> dict[str, object]:
+    """The template's values: the candidates (with whether their code is shown), the files
+    with their blocks, and the repo's file list."""
+    files = [
+        {"path": neutralised_data(source.path), "blocks": _blocks(source, source.path in whole)}
+        for source in sources
+    ]
+    shown = {
+        label: source.path in whole or source.windows[label] is not None
+        for source in sources
+        for label in source.windows
+    }
+    candidates = [card | {"shown": shown.get(label, False)} for label, card in cards.items()]
+    return {
+        "course": profile,
+        "candidates": candidates,
+        "files": [file for file in files if file["blocks"]],
+        "listing": listing,
+    }
+
+
+def _blocks(source: _Source, whole: bool) -> list[dict[str, object]]:
+    spans = [(1, source.lines)] if whole else _merged(list(source.windows.values()))
+    return [
+        {
+            "first": first,
+            "last": last,
+            "text": neutralised_data(numbered_lines(source.text, first, last)),
+        }
+        for first, last in spans
+    ]
+
+
+def _one_line(name: str) -> str:
+    return " ".join(name.splitlines())
 
 
 def _labelled(candidates: Sequence[Finding]) -> dict[str, Finding]:

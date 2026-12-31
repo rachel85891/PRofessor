@@ -1060,6 +1060,13 @@ def test_the_judge_config_uses_the_judge_roles_prompt_limit() -> None:
         5,
         3,
     )
+    assert (config.max_file_chars, config.max_context_chars, config.max_listed_files) == (
+        12_000,
+        20_000,
+        200,
+    )
+    assert config.source_suffixes == rails.source_suffixes
+    assert config.skip_dirs == rails.skip_dirs
 
 
 def test_the_reviewer_config_uses_the_reviewer_roles_prompt_limit() -> None:

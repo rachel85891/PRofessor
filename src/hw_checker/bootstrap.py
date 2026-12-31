@@ -559,6 +559,12 @@ def _judge_limits(settings: Settings) -> JudgeConfig:
     return JudgeConfig(
         max_prompt_chars=settings.llm.role_prompt_limit("judge"),
         context_lines=rails.judge_context_lines,
+        max_file_chars=rails.judge_max_file_chars,
+        max_context_chars=rails.judge_max_context_chars,
+        max_listed_files=rails.judge_max_listed_files,
+        source_suffixes=rails.source_suffixes,
+        ignored_globs=rails.ignored_globs,
+        skip_dirs=rails.skip_dirs,
         reply_attempts=rails.reply_attempts,
     )
 

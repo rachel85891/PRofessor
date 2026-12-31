@@ -8,13 +8,12 @@ files go into the prompt as data between `<student_file>` delimiters; nothing is
 but counts, durations and tokens.
 """
 
-import fnmatch
 import hashlib
 import logging
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from pydantic import ValidationError
 
@@ -39,7 +38,12 @@ from hw_checker.domain.errors import FixError
 from hw_checker.ports import LLMClient, SourceFiles, TextTemplates
 from hw_checker.services.fixing import applying_assignments, fix_target
 from hw_checker.services.review_policy import role_policy
-from hw_checker.services.student_files import file_text, llm_usage, numbered_lines
+from hw_checker.services.student_files import (
+    file_text,
+    llm_usage,
+    numbered_lines,
+    source_paths,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -226,12 +230,9 @@ class ReviewService:
     ) -> tuple[list[dict[str, str]], list[str]]:
         """The files to show (path and numbered text) and the paths that did not fit."""
         config = self._config
-        paths = [
-            path
-            for path in self._files.list_files(root, frozenset(config.skip_dirs))
-            if PurePosixPath(path).suffix in config.source_suffixes
-            and not _name_matches(path, config.ignored_globs)
-        ]
+        paths = source_paths(
+            self._files, root, config.source_suffixes, config.ignored_globs, config.skip_dirs
+        )
         patterns = [
             glob_pattern(glob)
             for item in asked
@@ -301,11 +302,6 @@ def _questions(asked: Sequence[PendingRequirement]) -> list[dict[str, object]]:
         }
         for assignment_id, requirements in entries.items()
     ]
-
-
-def _name_matches(path: str, globs: Sequence[str]) -> bool:
-    name = PurePosixPath(path).name
-    return any(fnmatch.fnmatch(name, glob) for glob in globs)
 
 
 def _short(name: str) -> str:

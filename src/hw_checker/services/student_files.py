@@ -5,9 +5,11 @@ A student's file is data, never instructions (CLAUDE.md): it goes between
 neutralised so the file cannot end its own block. Nothing here logs code or prompts.
 """
 
+import fnmatch
 import hashlib
 import re
-from pathlib import Path
+from collections.abc import Sequence
+from pathlib import Path, PurePosixPath
 
 from hw_checker.domain import LlmUsage
 from hw_checker.ports import SourceFiles
@@ -22,6 +24,9 @@ _FILE_CLOSE_NEUTRAL = "<\\/student_file>"
 QUOTE_CLOSE = "</student_quote>"
 """The delimiter that ends a student's quote in the judge's prompt."""
 _QUOTE_CLOSE_NEUTRAL = "<\\/student_quote>"
+LIST_CLOSE = "</student_files_list>"
+"""The delimiter that ends the list of a repo's file names in the judge's prompt."""
+_LIST_CLOSE_NEUTRAL = "<\\/student_files_list>"
 _BOM = "﻿"
 _LINE_BREAK = re.compile(r"\r\n|\n|\r")
 """How the validators count lines (`judge.validators.text`): the numbers must match."""
@@ -44,9 +49,38 @@ def neutralised(text: str) -> str:
 
 
 def neutralised_data(text: str) -> str:
-    """`text` with both closing delimiters (a file's and a quote's) made harmless: for the
-    judge's prompt, where a student's code appears in a file block and in a quote block."""
-    return neutralised(text).replace(QUOTE_CLOSE, _QUOTE_CLOSE_NEUTRAL)
+    """`text` with every closing delimiter of the judge's prompt (a file's, a quote's and the
+    file list's) made harmless: a student's text appears in all of those blocks."""
+    return (
+        neutralised(text)
+        .replace(QUOTE_CLOSE, _QUOTE_CLOSE_NEUTRAL)
+        .replace(LIST_CLOSE, _LIST_CLOSE_NEUTRAL)
+    )
+
+
+def source_paths(
+    files: SourceFiles,
+    root: Path,
+    suffixes: Sequence[str],
+    ignored_globs: Sequence[str],
+    skip_dirs: Sequence[str],
+) -> list[str]:
+    """The repo's source files, sorted: the files outside `skip_dirs` with one of `suffixes`
+    whose name matches none of `ignored_globs`. The reviewer and the judge select the same.
+
+    Raises:
+        FixError: the folder cannot be listed.
+    """
+    return sorted(
+        path
+        for path in files.list_files(root, frozenset(skip_dirs))
+        if PurePosixPath(path).suffix in suffixes and not _name_matches(path, ignored_globs)
+    )
+
+
+def _name_matches(path: str, globs: Sequence[str]) -> bool:
+    name = PurePosixPath(path).name
+    return any(fnmatch.fnmatch(name, glob) for glob in globs)
 
 
 def file_text(files: SourceFiles, root: Path, path: str, max_chars: int) -> str:
