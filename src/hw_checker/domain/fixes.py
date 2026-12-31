@@ -5,6 +5,7 @@ their JSON schema lists every field as required, as structured outputs expect. P
 plan are plain text: an invalid path becomes a rejected edit, not an unreadable reply.
 """
 
+from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
 
@@ -148,6 +149,16 @@ class LlmUsage(DomainModel):
     role: Identifier
     input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
+
+
+def calls_paid_by(run_id: str, usages: Sequence[LlmUsage]) -> tuple[LlmUsage, ...]:
+    """The calls `run_id` paid for, each once.
+
+    A call replayed from a cache keeps the `run_id` of the run that paid for it, so it is
+    not counted again; a call replayed within its run (same `call_id`) is counted once.
+    """
+    paid = {usage.call_id: usage for usage in usages if usage.run_id == run_id}
+    return tuple(paid.values())
 
 
 class FixWorkspace(DomainModel):
